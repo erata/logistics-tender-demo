@@ -1,0 +1,13 @@
+@host = http://localhost:5141
+
+GET {{host}}/health/live
+
+###
+GET {{host}}/health/ready
+
+###
+# Returns 401 without the login cookie. Sign in with a browser first and copy the cookie to try it here.
+GET {{host}}/api/tenders
+
+###
+GET {{host}}/openapi/v1.json

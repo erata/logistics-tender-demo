@@ -1,0 +1,27 @@
+<article class="card @(Offer.IsWinner ? "winner" : null)" aria-label="Offer from @Offer.CarrierName">
+    <h3>@Offer.CarrierName</h3>
+    <dl>
+        <dt>Price</dt>
+        <dd>@Offer.PriceEur.ToString("N2") EUR</dd>
+        <dt>Delivery time</dt>
+        <dd>@Offer.DeliveryDays @(Offer.DeliveryDays == 1 ? "day" : "days")</dd>
+    </dl>
+    @if (Offer.IsWinner)
+    {
+        <p><span class="badge awarded">Winning offer</span></p>
+    }
+    else if (CanSelect)
+    {
+        <button type="button" disabled="@Disabled" @onclick="() => OnSelect.InvokeAsync(Offer)">
+            Award<span class="visually-hidden"> to @Offer.CarrierName</span>
+        </button>
+    }
+</article>
+
+@code {
+    // Data goes down through parameters, events go up through EventCallback. The card never calls a service.
+    [Parameter, EditorRequired] public OfferDto Offer { get; set; } = null!;
+    [Parameter] public bool CanSelect { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<OfferDto> OnSelect { get; set; }
+}

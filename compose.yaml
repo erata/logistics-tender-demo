@@ -1,0 +1,61 @@
+name: logistics-tender-demo
+
+# Same image and same settings for the web app and the migration.
+x-app: &app
+  image: logistics-tender-demo:compose
+  build: .
+  environment: &app-environment
+    ASPNETCORE_ENVIRONMENT: Production
+    # Inside the Compose network the host name is the service name "db", not localhost.
+    ConnectionStrings__Default: Host=db;Port=5432;Database=logistics;Username=logistics;Password=${POSTGRES_PASSWORD:?Create .env first, see scripts/init-env}
+    DemoAuth__Password: ${DEMO_PASSWORD:?Create .env first, see scripts/init-env}
+    Demo__Seed: "true"
+    Demo__SmokeEnabled: "true"
+
+services:
+  db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: logistics
+      POSTGRES_DB: logistics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env first, see scripts/init-env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      # Loopback only. Needed for native development ("dotnet run" on the host).
+      - "127.0.0.1:${DB_PORT:-15432}:5432"
+    healthcheck:
+      # -h forces TCP: during first-time setup PostgreSQL listens on a socket only and is not ready yet.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "logistics", "-d", "logistics"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      # If the migration fails, web does not start and "docker compose up" reports an error.
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db-data:

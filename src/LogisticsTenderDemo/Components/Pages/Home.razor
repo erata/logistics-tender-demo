@@ -1,0 +1,59 @@
+@page "/"
+@attribute [Authorize]
+@attribute [StreamRendering]
+@inherits AppComponent
+@inject TenderService Tenders
+
+@* Static SSR: this page has no events, so it needs no circuit. Streaming sends "Loading" first. *@
+<PageTitle>Dashboard - Logistics Tender Demo</PageTitle>
+<h1>Dashboard</h1>
+<ErrorMessage Message="@Error" />
+
+@if (_data is null)
+{
+    if (Error is null)
+    {
+        <p role="status">Loading dashboard…</p>
+    }
+}
+else if (_data.TenderCount == 0)
+{
+    <p>No tenders yet. <a href="/tenders">Go to tenders</a></p>
+}
+else
+{
+    <dl class="stats">
+        <div><dt>Tenders</dt><dd>@_data.TenderCount</dd></div>
+        <div><dt>Offers</dt><dd>@_data.OfferCount</dd></div>
+        <div><dt>Contracts</dt><dd>@_data.ContractsByStatus.Values.Sum()</dd></div>
+    </dl>
+    <div class="cards">
+        <section class="card">
+            <h2>Tenders by status</h2>
+            <dl>
+                @foreach (var status in Enum.GetValues<TenderStatus>())
+                {
+                    <dt>@status</dt>
+                    <dd>@_data.TendersByStatus.GetValueOrDefault(status)</dd>
+                }
+            </dl>
+        </section>
+        <section class="card">
+            <h2>Contracts by status</h2>
+            <dl>
+                @foreach (var status in Enum.GetValues<ContractStatus>())
+                {
+                    <dt>@(status == ContractStatus.SignaturePending ? "Signature pending" : status.ToString())</dt>
+                    <dd>@_data.ContractsByStatus.GetValueOrDefault(status)</dd>
+                }
+            </dl>
+        </section>
+    </div>
+}
+
+@code {
+    private DashboardDto? _data;
+
+    protected override Task OnInitializedAsync() =>
+        LoadAsync(async (actor, ct) => _data = await Tenders.GetDashboardAsync(actor, ct));
+}

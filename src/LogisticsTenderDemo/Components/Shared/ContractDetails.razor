@@ -1,0 +1,132 @@
+@inherits AppComponent
+@inject ContractService Contracts
+
+<ErrorMessage Message="@Error" />
+@if (_message is not null)
+{
+    <p class="info" role="status">@_message</p>
+}
+
+@if (_contract is null)
+{
+    if (Error is null)
+    {
+        <p role="status">Loading contract…</p>
+    }
+}
+else
+{
+    <dl class="details">
+        <dt>Tender</dt>
+        <dd><a href="/tenders/@_contract.TenderId">@_contract.TenderTitle</a></dd>
+        <dt>Carrier</dt>
+        <dd>@_contract.CarrierName</dd>
+        <dt>Price</dt>
+        <dd>@_contract.PriceEur.ToString("N2") EUR</dd>
+        <dt>Delivery time</dt>
+        <dd>@_contract.DeliveryDays @(_contract.DeliveryDays == 1 ? "day" : "days")</dd>
+        <dt>Status</dt>
+        <dd><span class="badge @_contract.Status.ToString().ToLowerInvariant()">@StatusText(_contract.Status)</span></dd>
+        <dt>Signature attempts</dt>
+        <dd>@_contract.SignatureAttempt</dd>
+    </dl>
+
+    <AuthorizeView Roles="@Roles.Buyer">
+        <div class="actions">
+            @switch (_contract.Status)
+            {
+                case ContractStatus.Draft:
+                    <button disabled="@ButtonsDisabled" @onclick="ApproveAsync">Approve contract</button>
+                    break;
+                case ContractStatus.Approved:
+                    <button disabled="@ButtonsDisabled" @onclick="StartAsync">Start simulated signature</button>
+                    break;
+                case ContractStatus.SignaturePending:
+                    <button disabled="@ButtonsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Completed)">Simulate success</button>
+                    <button class="secondary" disabled="@ButtonsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Failed)">Simulate failure</button>
+                    <button class="secondary" disabled="@ButtonsDisabled" @onclick="ResubmitAsync">Send request again</button>
+                    break;
+                case ContractStatus.Failed:
+                    <button disabled="@ButtonsDisabled" @onclick="StartAsync">Retry simulated signature</button>
+                    break;
+            }
+            @if (_contract.Status is ContractStatus.Signed or ContractStatus.Failed)
+            {
+                <button class="secondary" disabled="@ButtonsDisabled" @onclick="ReplayAsync">Repeat last event</button>
+            }
+        </div>
+    </AuthorizeView>
+
+    <h2>History</h2>
+    <ol class="history">
+        @foreach (var entry in _history)
+        {
+            <li @key="entry.Id">
+                @entry.AtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC:
+                @(entry.FromStatus ?? "(new)") → @entry.ToStatus by @entry.Actor
+            </li>
+        }
+    </ol>
+}
+
+@code {
+    private ContractDto? _contract;
+    private IReadOnlyList<AuditDto> _history = [];
+    private Guid _loadedId;
+    private string? _message;
+
+    [Parameter, EditorRequired] public Guid ContractId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ContractId == _loadedId)
+            return;
+        _loadedId = ContractId;
+        _contract = null;
+        await LoadAsync(ReadAsync);
+    }
+
+    private Task ApproveAsync() => ChangeAsync((actor, ct) => Contracts.ApproveAsync(actor, ContractId, ct));
+    private Task StartAsync() => ChangeAsync((actor, ct) => Contracts.StartSignatureAsync(actor, ContractId, ct));
+
+    private Task ResubmitAsync() => ChangeAsync(async (actor, ct) =>
+    {
+        await Contracts.ResubmitSignatureAsync(actor, ContractId, ct);
+        _message = "The same request was sent again. The status did not change.";
+    });
+
+    private Task SimulateAsync(SignatureOutcome outcome) =>
+        ChangeAsync((actor, ct) => Contracts.SimulateResultAsync(actor, ContractId, outcome, ct));
+
+    private Task ReplayAsync() => ChangeAsync(async (actor, ct) =>
+    {
+        var result = await Contracts.ReplayLastEventAsync(actor, ContractId, ct);
+        _message = result == SignatureEventResult.Duplicate
+            ? "Duplicate event ignored. Status and history did not change."
+            : "Event applied.";
+    });
+
+    private Task<bool> ChangeAsync(Func<Actor, CancellationToken, Task> change)
+    {
+        _message = null;
+        return RunAsync(async (actor, ct) =>
+        {
+            // Reload also after a failure: after a conflict the user must see the current state.
+            try { await change(actor, ct); }
+            finally { await ReadAsync(actor, ct); }
+        });
+    }
+
+    private async Task ReadAsync(Actor actor, CancellationToken ct)
+    {
+        _contract = await Contracts.GetAsync(actor, ContractId, ct);
+        _history = await Contracts.GetHistoryAsync(actor, ContractId, ct);
+    }
+
+    private static string StatusText(ContractStatus status) => status switch
+    {
+        ContractStatus.SignaturePending => "Signature pending",
+        ContractStatus.Signed => "Signed (simulated)",
+        _ => status.ToString()
+    };
+}

@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.binlog
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+
+# Local configuration and secrets. Only the placeholder file may be committed.
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+*.kubeconfig
+appsettings.*.local.json
+
+# Local tool state
+.image-*.tar
+.claude/
+.github/modernize/

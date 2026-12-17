@@ -1,0 +1,24 @@
+@inherits LayoutComponentBase
+
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+    <a class="brand" href="/">Logistics Tender Demo</a>
+    <AuthorizeView>
+        <Authorized>
+            <nav aria-label="Main">
+                <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+                <NavLink href="/tenders">Tenders</NavLink>
+            </nav>
+            <form method="post" action="/logout" class="user">
+                <AntiforgeryToken />
+                <span>@context.User.Identity?.Name</span>
+                <button type="submit" class="secondary">Sign out</button>
+            </form>
+        </Authorized>
+    </AuthorizeView>
+</header>
+<p class="notice">Fictional local demo. Signatures are simulated and have no legal effect.</p>
+<main id="main">
+    @Body
+</main>
+<div id="blazor-error-ui" hidden>An unexpected error occurred. <a href="">Reload</a></div>

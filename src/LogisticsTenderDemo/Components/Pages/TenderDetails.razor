@@ -1,0 +1,136 @@
+@page "/tenders/{TenderId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits AppComponent
+@inject TenderService TenderService
+@inject IOfferService OfferService
+@inject ContractService ContractService
+@inject TenderChangeNotifier Notifier
+@inject NavigationManager Navigation
+
+<PageTitle>@(_tender?.Title ?? "Tender") - Logistics Tender Demo</PageTitle>
+<p><a href="/tenders">All tenders</a></p>
+<h1>@(_tender?.Title ?? "Tender")</h1>
+<ErrorMessage Message="@Error" />
+
+@if (_tender is null)
+{
+    if (Error is null)
+    {
+        <p role="status">Loading tender…</p>
+    }
+}
+else
+{
+    <dl class="details">
+        <dt>Route</dt>
+        <dd>@_tender.Origin → @_tender.Destination</dd>
+        <dt>Deadline (UTC)</dt>
+        <dd>@_tender.DeadlineUtc.ToString("yyyy-MM-dd HH:mm")</dd>
+        <dt>Status</dt>
+        <dd><span class="badge @_tender.Status.ToString().ToLowerInvariant()">@_tender.Status</span></dd>
+    </dl>
+
+    <div class="actions">
+        <AuthorizeView Roles="@Roles.Buyer">
+            @if (_tender.Status == TenderStatus.Draft)
+            {
+                <button disabled="@ButtonsDisabled" @onclick="OpenAsync">Open for offers</button>
+            }
+            @if (_tender.Status == TenderStatus.Open)
+            {
+                <button class="secondary" disabled="@ButtonsDisabled" @onclick="CloseAsync">Close tender</button>
+            }
+            @if (_tender.Status == TenderStatus.Awarded && _contractId is null)
+            {
+                <button disabled="@ButtonsDisabled" @onclick="CreateContractAsync">Create contract draft</button>
+            }
+        </AuthorizeView>
+        @if (_contractId is { } contractId)
+        {
+            <a class="button" href="/contracts/@contractId">Open contract</a>
+        }
+    </div>
+
+    @* Hiding the button is only comfort. OfferService.AwardAsync checks the role again. *@
+    <OfferList TenderId="TenderId" CanAward="CanAward" AwardDisabled="ButtonsDisabled" OnAward="AwardAsync" />
+
+    @if (_actor?.CarrierName is { } carrierName && _tender.Status == TenderStatus.Open)
+    {
+        @* A new key creates a new form instance, which clears the fields after a successful submit. *@
+        <OfferForm @key="_formNumber" CarrierName="@carrierName" OnSubmit="SubmitOfferAsync" />
+    }
+}
+
+@code {
+    private TenderDto? _tender;
+    private Guid? _contractId;
+    private Guid _loadedId;
+    private Actor? _actor;
+    private int _formNumber;
+
+    [Parameter] public Guid TenderId { get; set; }
+
+    private bool CanAward =>
+        _actor is { IsBuyer: true } && _tender is { Status: TenderStatus.Open or TenderStatus.Closed };
+
+    protected override void OnInitialized() => Notifier.Changed += OnTenderChanged;
+
+    // Correct in both cases: with a render mode per page, a link to another tender creates a new instance.
+    // With a render mode for the whole app, Blazor keeps the instance and only changes the parameter.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TenderId == _loadedId)
+            return;
+        _loadedId = TenderId;
+        _tender = null;
+        await LoadAsync(ReadAsync);
+    }
+
+    private async Task ReadAsync(Actor actor, CancellationToken ct)
+    {
+        _actor = actor;
+        var tender = await TenderService.GetAsync(actor, TenderId, ct);
+        _contractId = await ContractService.FindByTenderAsync(actor, TenderId, ct);
+        _tender = tender;
+    }
+
+    private Task OpenAsync() => ChangeAsync((actor, ct) => TenderService.OpenAsync(actor, TenderId, ct));
+    private Task CloseAsync() => ChangeAsync((actor, ct) => TenderService.CloseAsync(actor, TenderId, ct));
+    private Task AwardAsync(OfferDto offer) => ChangeAsync((actor, ct) => OfferService.AwardAsync(actor, offer.Id, ct));
+
+    private async Task SubmitOfferAsync(OfferInput input)
+    {
+        if (await ChangeAsync((actor, ct) => OfferService.SubmitAsync(actor, TenderId, input, ct)))
+            _formNumber++;
+    }
+
+    private async Task CreateContractAsync()
+    {
+        var id = Guid.Empty;
+        if (await ChangeAsync(async (actor, ct) => id = await ContractService.CreateDraftAsync(actor, TenderId, ct)))
+            Navigation.NavigateTo($"/contracts/{id}");
+    }
+
+    private Task<bool> ChangeAsync(Func<Actor, CancellationToken, Task> change) => RunAsync(async (actor, ct) =>
+    {
+        // Reload also after a failure: after a conflict the user must see the current state.
+        try { await change(actor, ct); }
+        finally { await ReadAsync(actor, ct); }
+    });
+
+    private void OnTenderChanged(Guid tenderId)
+    {
+        if (tenderId != TenderId)
+            return;
+        _ = InvokeAsync(async () =>
+        {
+            if (Busy)
+                return; // Our own action published this; ChangeAsync reloads anyway.
+            await LoadAsync(ReadAsync, keepError: true);
+            StateHasChanged();
+        });
+    }
+
+    protected override void OnDispose() => Notifier.Changed -= OnTenderChanged;
+}

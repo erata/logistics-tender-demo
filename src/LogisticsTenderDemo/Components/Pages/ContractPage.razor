@@ -1,0 +1,11 @@
+@page "/contracts/{ContractId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+
+<PageTitle>Contract - Logistics Tender Demo</PageTitle>
+<h1>Contract</h1>
+<ContractDetails ContractId="ContractId" />
+
+@code {
+    [Parameter] public Guid ContractId { get; set; }
+}

@@ -1,0 +1,43 @@
+@* Inline example: markup and code in one file. It only displays what the parent passes in. *@
+@if (Tenders is null)
+{
+    <p role="status">Loading tenders…</p>
+}
+else if (Tenders.Count == 0)
+{
+    <p>No tenders yet.</p>
+}
+else
+{
+    <div class="table-scroll">
+        <table>
+            <caption class="visually-hidden">Tenders ordered by deadline</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Title</th>
+                    <th scope="col">Route</th>
+                    <th scope="col">Deadline (UTC)</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="number">Offers</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var tender in Tenders)
+                {
+                    <tr @key="tender.Id">
+                        <td><a href="/tenders/@tender.Id">@tender.Title</a></td>
+                        <td>@tender.Origin → @tender.Destination</td>
+                        <td>@tender.DeadlineUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td><span class="badge @tender.Status.ToString().ToLowerInvariant()">@tender.Status</span></td>
+                        <td class="number">@tender.OfferCount</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    /// <summary>Null means "still loading", an empty list means "nothing found".</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TenderDto>? Tenders { get; set; }
+}

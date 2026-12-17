@@ -1,0 +1,56 @@
+@page "/tenders"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits AppComponent
+@inject TenderService TenderService
+@inject NavigationManager Navigation
+
+<PageTitle>Tenders - Logistics Tender Demo</PageTitle>
+<h1>Tenders</h1>
+<ErrorMessage Message="@Error" />
+@if (_tenders is not null || Error is null)
+{
+    <TenderList Tenders="_tenders" />
+}
+
+<AuthorizeView Roles="@Roles.Buyer">
+    <EditForm Model="_input" OnValidSubmit="CreateAsync" class="form" Context="form">
+        <DataAnnotationsValidator />
+        <h2>New tender</h2>
+
+        <label for="title">Title</label>
+        <InputText id="title" @bind-Value="_input.Title" maxlength="@Tender.TitleMaxLength" />
+        <ValidationMessage For="() => _input.Title" />
+
+        <label for="origin">Origin</label>
+        <InputText id="origin" @bind-Value="_input.Origin" maxlength="@Tender.PlaceMaxLength" />
+        <ValidationMessage For="() => _input.Origin" />
+
+        <label for="destination">Destination</label>
+        <InputText id="destination" @bind-Value="_input.Destination" maxlength="@Tender.PlaceMaxLength" />
+        <ValidationMessage For="() => _input.Destination" />
+
+        <label for="deadline">Deadline (UTC)</label>
+        <InputDate id="deadline" Type="InputDateType.DateTimeLocal" @bind-Value="_input.DeadlineUtc" />
+        <ValidationMessage For="() => _input.DeadlineUtc" />
+
+        <button type="submit" disabled="@ButtonsDisabled">@(Busy ? "Saving…" : "Create draft")</button>
+    </EditForm>
+</AuthorizeView>
+
+@code {
+    private readonly TenderInput _input = new();
+    private IReadOnlyList<TenderDto>? _tenders;
+
+    // With prerendering this runs twice: first for the HTML response, then in the circuit.
+    // That is why it only reads. Never create or change data here.
+    protected override Task OnInitializedAsync() =>
+        LoadAsync(async (actor, ct) => _tenders = await TenderService.ListAsync(actor, ct));
+
+    private async Task CreateAsync()
+    {
+        var id = Guid.Empty;
+        if (await RunAsync(async (actor, ct) => id = await TenderService.CreateAsync(actor, _input, ct)))
+            Navigation.NavigateTo($"/tenders/{id}");
+    }
+}

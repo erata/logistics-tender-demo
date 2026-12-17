@@ -1,0 +1,9 @@
+# Passwords are not here. The deploy script creates the Secret "app-secrets" with random values.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  ASPNETCORE_ENVIRONMENT: Production
+  Demo__Seed: "true"
+  Demo__SmokeEnabled: "true"

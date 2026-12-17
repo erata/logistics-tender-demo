@@ -1,0 +1,36 @@
+@* Split example: the code is in OfferList.razor.cs because it has lifecycle and subscription logic. *@
+@inherits AppComponent
+
+<section aria-labelledby="offers-heading">
+    <h2 id="offers-heading">Offers</h2>
+    <ErrorMessage Message="@Error" />
+
+    @if (_offers is null)
+    {
+        if (Error is null)
+        {
+            <p role="status">Loading offers…</p>
+        }
+    }
+    else if (_offers.Count == 0)
+    {
+        <p>No offers yet.</p>
+    }
+    else
+    {
+        <label class="inline">
+            Sort by
+            <select @bind="_sort" @bind:after="ReloadAsync">
+                <option value="@OfferSort.Price">Price</option>
+                <option value="@OfferSort.DeliveryTime">Delivery time</option>
+            </select>
+        </label>
+        <div class="cards">
+            @foreach (var offer in _offers)
+            {
+                @* @key ties each card to its offer, so sorting moves cards instead of rewriting their content. *@
+                <OfferCard @key="offer.Id" Offer="offer" CanSelect="CanAward" Disabled="AwardDisabled" OnSelect="OnAward" />
+            }
+        </div>
+    }
+</section>

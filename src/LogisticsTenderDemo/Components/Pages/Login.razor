@@ -1,0 +1,55 @@
+@page "/login"
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.Extensions.Options
+@inject IOptions<DemoAuthOptions> Options
+@inject NavigationManager Navigation
+
+@* Static SSR on purpose: a cookie can only be set on an HTTP response, and a circuit has none. *@
+<PageTitle>Sign in - Logistics Tender Demo</PageTitle>
+<h1>Sign in</h1>
+<p>Local demo accounts. The password is in your local <code>.env</code> file (DEMO_PASSWORD).</p>
+
+<EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="form">
+    <ErrorMessage Message="@_error" />
+    <label for="user">Account</label>
+    <InputSelect id="user" @bind-Value="Input!.UserName">
+        @foreach (var account in DemoAccounts.All)
+        {
+            <option value="@account.UserName">@account.UserName (@account.Role)</option>
+        }
+    </InputSelect>
+    <label for="password">Password</label>
+    <InputText id="password" type="password" autocomplete="current-password" required @bind-Value="Input!.Password" />
+    <button type="submit">Sign in</button>
+</EditForm>
+
+@code {
+    private string? _error;
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    [SupplyParameterFromForm] private LoginInput? Input { get; set; }
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized() => Input ??= new LoginInput();
+
+    private async Task SignInAsync()
+    {
+        if (DemoAccounts.SignIn(Input!.UserName, Input.Password, Options.Value) is not { } user)
+        {
+            _error = "The account or password is wrong.";
+            return;
+        }
+        await HttpContext.SignInAsync(user);
+        Navigation.NavigateTo(IsLocal(ReturnUrl) ? ReturnUrl! : "/");
+    }
+
+    // Blocks open redirects such as //example.org or /\example.org.
+    private static bool IsLocal(string? url) =>
+        url is ['/', ..] && (url.Length == 1 || url[1] is not ('/' or '\\'));
+
+    private sealed class LoginInput
+    {
+        public string UserName { get; set; } = DemoAccounts.All[0].UserName;
+        public string? Password { get; set; }
+    }
+}

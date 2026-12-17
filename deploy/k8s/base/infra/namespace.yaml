@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: logistics-demo
+  labels:
+    # The cluster rejects pods that run as root or keep extra privileges.
+    pod-security.kubernetes.io/enforce: restricted

@@ -1,0 +1,33 @@
+<EditForm Model="_input" OnValidSubmit="SubmitAsync" class="form">
+    <DataAnnotationsValidator />
+    <h2>Submit an offer</h2>
+    <p>Carrier: <strong>@CarrierName</strong> (from your account)</p>
+
+    <label for="offer-price">Price (EUR)</label>
+    <InputNumber id="offer-price" @bind-Value="_input.PriceEur" step="0.01" aria-describedby="offer-price-error" />
+    <div id="offer-price-error"><ValidationMessage For="() => _input.PriceEur" /></div>
+
+    <label for="offer-days">Delivery time (days)</label>
+    <InputNumber id="offer-days" @bind-Value="_input.DeliveryDays" aria-describedby="offer-days-error" />
+    <div id="offer-days-error"><ValidationMessage For="() => _input.DeliveryDays" /></div>
+
+    @* Not clickable in prerendered HTML: without a circuit the browser would post the form itself. *@
+    <button type="submit" disabled="@(_submitting || !RendererInfo.IsInteractive)">@(_submitting ? "Submitting…" : "Submit offer")</button>
+</EditForm>
+
+@code {
+    private readonly OfferInput _input = new();
+    private bool _submitting;
+
+    [Parameter, EditorRequired] public string CarrierName { get; set; } = "";
+    [Parameter] public EventCallback<OfferInput> OnSubmit { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting)
+            return; // Second click before the disabled button reached the browser.
+        _submitting = true;
+        try { await OnSubmit.InvokeAsync(_input); }
+        finally { _submitting = false; }
+    }
+}

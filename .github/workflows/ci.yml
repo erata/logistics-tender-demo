@@ -1,0 +1,43 @@
+# Checks only: no deployment, no image push, no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore LogisticsTenderDemo.slnx --locked-mode
+      - run: dotnet build LogisticsTenderDemo.slnx --no-restore -c Release
+      # The integration tests start PostgreSQL with Testcontainers. The runner has Docker.
+      - run: dotnet test LogisticsTenderDemo.slnx --no-build -c Release
+      - name: Migrations match the model
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/LogisticsTenderDemo --configuration Release --no-build
+
+  deployment-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compose file and image
+        run: |
+          bash scripts/init-env.sh
+          docker compose config --quiet
+          docker compose build web
+      - name: Kubernetes manifests render
+        run: kubectl kustomize deploy/k8s/base > /dev/null
+      - name: Shell scripts parse
+        run: for script in scripts/*.sh; do bash -n "$script"; done
