@@ -77,6 +77,8 @@ Try the same URL as a carrier to see how the results differ. Both endpoints requ
 
 ## Architecture
 
+The application is a **modular monolith** with one ASP.NET Core host and a separate domain library. It borrows the independent domain model from Clean Architecture. Application services use EF Core directly so the database queries and transaction boundaries stay visible in each use case.
+
 ```mermaid
 flowchart LR
     Browser <-->|"HTML, then SignalR circuit"| Pages["Blazor components"]
@@ -92,7 +94,16 @@ flowchart LR
     Migrate["migrate command"] --> Db
 ```
 
-`LogisticsTenderDemo.Core` contains the domain and has no package references. `LogisticsTenderDemo` contains UI, API, services and data access. Details: [docs/architecture.md](docs/architecture.md).
+### Repository map
+
+| Start here | What to look for |
+|---|---|
+| [Domain](src/LogisticsTenderDemo.Core) | Which tender and contract transitions are legal? |
+| [Web host](src/LogisticsTenderDemo) | How do Blazor pages, API routes, application services and EF Core work together? |
+| [Tests](tests) | Which rules can be checked in memory and which require PostgreSQL or Chrome? |
+| [Scripts](scripts) and [Kubernetes manifests](deploy/k8s/base) | How do I start, migrate and verify a local deployment? |
+
+See the [folder guide](docs/architecture.md#repository-layout), [comparison with Clean Architecture](docs/architecture.md#how-this-compares-with-clean-architecture) and [worked example of changing an award rule](docs/architecture.md#changing-an-award-rule).
 
 ## Important decisions
 
@@ -101,7 +112,7 @@ flowchart LR
 | Modular monolith | An award changes three tables in one transaction | One deployment unit |
 | Interactive Server, components call services directly | No second API and client model for the UI | A connection and server memory per open page |
 | `IDbContextFactory`, one context per operation | A circuit lives too long for a scoped `DbContext` | Services load their data again |
-| PostgreSQL-specific concurrency | The database guarantees the rules, whatever the code does | Bound to PostgreSQL |
+| PostgreSQL-specific concurrency | Row locks coordinate writes and a unique index prevents two winners | Bound to PostgreSQL |
 | Signature request saved before the provider call | A failed call can be repeated with the same key | The user must press a button; there is no outbox |
 
 The full records with alternatives: [docs/decisions.md](docs/decisions.md).

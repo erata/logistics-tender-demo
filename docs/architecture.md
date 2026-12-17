@@ -1,6 +1,81 @@
 # Architecture
 
-How the application is built and how a request moves through it. The reasons and alternatives behind each choice are in [decisions.md](decisions.md).
+The application is a **modular monolith organized by technical responsibility**. One ASP.NET Core host handles tenders, offers and contracts. These workflows share a database and ship together. The domain rules live in a separate .NET library. The [solution](../LogisticsTenderDemo.slnx) also contains three test projects.
+
+The most useful example is awarding a tender. One buyer action changes the tender status, marks one offer as the winner and records the decision. Keeping those writes together lets PostgreSQL commit or roll back all three in one transaction. See [ADR-2](decisions.md#adr-2-modular-monolith-with-two-projects) for the alternatives.
+
+## Repository layout
+
+The tree shows the main entry points. Paths under the web host are relative to [src/LogisticsTenderDemo](../src/LogisticsTenderDemo).
+
+```text
+LogisticsTenderDemo.slnx
+src/
+  LogisticsTenderDemo.Core/            Domain library
+  LogisticsTenderDemo/                 ASP.NET Core host
+    Program.cs                         Service registration, middleware and routes
+    Components/
+      Layout/                          Shared page shell and navigation
+      Pages/                           Routable screens
+      Shared/                          Forms, lists, cards and status messages
+      AppComponent.cs                  Shared read, write and cancellation behavior
+    Api/                               Read-only HTTP endpoints and error responses
+    Auth/                              Demo accounts and conversion from claims to Actor
+    Services/                          Use cases, DTOs, provider adapter and notifications
+    Data/
+      Migrations/                      EF Core schema history and model snapshot
+      AppDbContext.cs                  Entity mappings, indexes and constraints
+      DbContextExtensions.cs           Visibility queries and conflict handling
+      DemoData.cs                      Synthetic seed data
+    Operations/                        Command-line tasks and database readiness
+    Properties/                        Local launch profiles
+    wwwroot/                           Static assets
+tests/
+  LogisticsTenderDemo.Tests/           Domain and isolated component tests
+  LogisticsTenderDemo.IntegrationTests/ PostgreSQL, HTTP, page and concurrency tests
+  LogisticsTenderDemo.E2ETests/        Playwright workflow in Chrome
+scripts/                               Local setup, deployment and smoke checks
+deploy/k8s/base/                       Infrastructure, migration job and web manifests
+.github/workflows/                     CI checks
+docs/                                  Decisions, workflows and verification evidence
+```
+
+For build issues, start with [global.json](../global.json) for the SDK, [Directory.Build.props](../Directory.Build.props) for shared compiler settings and [Directory.Packages.props](../Directory.Packages.props) for package versions. The [Dockerfile](../Dockerfile) builds the container image. [compose.yaml](../compose.yaml) connects the database, migration step and web host locally.
+
+## How this compares with Clean Architecture
+
+Two different questions matter here. A monolith describes what deploys together. Clean Architecture describes which code may depend on which other code. A single deployment can follow either strict or relaxed dependency rules.
+
+| Responsibility | Where it lives | Boundary in this solution |
+|---|---|---|
+| Domain | [Core](../src/LogisticsTenderDemo.Core) | No project or package references. State transitions can run without a web host or database. |
+| Application | [Services](../src/LogisticsTenderDemo/Services) | Services orchestrate use cases and directly reference EF Core and the concrete database context. |
+| Infrastructure | [Data](../src/LogisticsTenderDemo/Data) and [FakeSignatureProvider](../src/LogisticsTenderDemo/Services/FakeSignatureProvider.cs) | Persistence and the signature adapter share the host assembly with the services. |
+| Presentation | [Components](../src/LogisticsTenderDemo/Components) and [Api](../src/LogisticsTenderDemo/Api) | Blazor and HTTP endpoints call the same application services. |
+
+The following arrows show **code dependencies**. The project reference from the host to Core is enforced by the build. Arrows between folders inside the host describe conventions that reviewers must check.
+
+```mermaid
+flowchart LR
+    subgraph Host["LogisticsTenderDemo"]
+        UI["Components"] --> S["Application services"]
+        API["Api"] --> S
+        S --> D["Data / AppDbContext"]
+        F["FakeSignatureProvider"]
+    end
+    S --> EF["EF Core"]
+    D --> EF
+    S --> C["Core / domain rules"]
+    D --> C
+    S --> Port["Core / ISignatureProvider"]
+    F --> Port
+```
+
+**Where dependency inversion is used.** [ContractService](../src/LogisticsTenderDemo/Services/ContractService.cs) requests `ISignatureProvider` from Core. [Program.cs](../src/LogisticsTenderDemo/Program.cs) registers the simulated implementation. A replacement provider can implement that contract while the signature state machine stays in Core.
+
+**Where the design departs from strict Clean Architecture.** [OfferService](../src/LogisticsTenderDemo/Services/OfferService.cs) uses `IDbContextFactory<AppDbContext>` and PostgreSQL's `FOR SHARE` directly. A strictly independent application layer would own a persistence interface and leave its EF implementation in infrastructure. Here, reading the lock, checking the deadline and committing the offer in one method makes their ordering easy to review. The cost is that testing the actual write path requires PostgreSQL.
+
+**How far the modularity goes.** Tender, offer and contract are business concepts with explicit behavior. They share one context and can query each other's data. There are no independently enforced business modules or separate bounded contexts. The domain model uses ideas from domain-driven design, especially keeping invariants next to the state they protect.
 
 ## Structure
 
@@ -11,9 +86,7 @@ How the application is built and how a request moves through it. The reasons and
 | `Data/` | Mapping, constraints, migrations, visibility filters, conflict translation | Decide business rules |
 | `Components/` | Show state, collect input, call services | Access the database or be the only place that checks a permission |
 | `Api/` | Two read-only endpoints and the mapping from exceptions to ProblemDetails | Have its own access rules |
-| `Operations/` | `migrate`, `healthcheck` and `smoke` commands, readiness check | |
-
-Dependencies point inwards: `Components` and `Api` → `Services` → `Core`.
+| `Operations/` | `migrate`, `healthcheck` and `smoke` commands, readiness check | Duplicate the business workflow's rules |
 
 Rules exist at three levels, each for a different reason. Form attributes give quick feedback, the domain decides, and database constraints protect against races and direct SQL.
 
@@ -31,7 +104,19 @@ Rules exist at three levels, each for a different reason. Form attributes give q
 
 `ContractService` covers the contract and its signature. It was not split: both work on the same aggregate and share the transition, audit and notification code.
 
+## Changing an award rule
+
+Suppose a buyer asks to **allow awards only after closing**. This is a hypothetical change. Today both `Open` and `Closed` can move to `Awarded`. Follow one rule through the repository:
+
+1. **Specify the behavior.** In [TenderRulesTests](../tests/LogisticsTenderDemo.Tests/TenderRulesTests.cs), cover rejection while open and success after closing. Check that a rejected award leaves the offer unmarked.
+2. **Change the rule once.** [Tender.CanMove](../src/LogisticsTenderDemo.Core/Tender.cs) defines the legal transitions. `Tender.Award` checks ownership of the offer and applies the transition before marking the winner.
+3. **Reflect it in the page.** In [TenderDetails](../src/LogisticsTenderDemo/Components/Pages/TenderDetails.razor), have `CanAward` consult the transition rule and retain the buyer check. A hidden button alone cannot protect a write.
+4. **Review persistence.** [OfferService.AwardAsync](../src/LogisticsTenderDemo/Services/OfferService.cs) still checks the buyer role and saves the winner, status and audit entry together. This rule uses existing states, so it needs no schema migration or new API endpoint.
+5. **Update the scenarios.** Close the tender before competing awards in [ConcurrencyTests](../tests/LogisticsTenderDemo.IntegrationTests/ConcurrencyTests.cs). Reconsider the test that races an early award against closing. Update the [browser workflow](../tests/LogisticsTenderDemo.E2ETests/TenderToSignatureTests.cs) and [business rules](business-workflows.md) together.
+
 ## A write, end to end
+
+This sequence follows a successful award. A service rejects an invalid transition before saving. After a conflict the initiating page still requests fresh data through the service.
 
 ```mermaid
 sequenceDiagram
@@ -45,9 +130,13 @@ sequenceDiagram
     S->>D: save state and audit entry, commit
     S->>S: log and count the confirmed result
     S->>N: Publish(tenderId)
-    N->>O: reload from the database
-    S-->>P: saved, or DomainException
-    P->>D: refresh, also after a failure
+    N->>O: Notify subscribers for this tender
+    O->>S: Reload visible data
+    S-->>P: Award saved
+    P->>S: Refresh tender details
+    S->>D: Query current state
+    D-->>S: Rows
+    S-->>P: Updated details or refresh error
     P->>P: show the result of the change and of the refresh separately
 ```
 

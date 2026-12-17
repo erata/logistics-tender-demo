@@ -1,5 +1,7 @@
 # Learning guide
 
+Start with the [repository layout](architecture.md#repository-layout) and [dependency diagram](architecture.md#how-this-compares-with-clean-architecture). Then trace one offer from the form to PostgreSQL. At each step, ask whether the code is handling user input, coordinating a use case, enforcing a business rule or storing data.
+
 For developers who know C# and Angular and want to understand this code base. Every topic names the problem, the place in this repository, the trade-off and an exercise. Reference documentation is in [architecture.md](architecture.md) and [concurrency.md](concurrency.md).
 
 Read these files first:

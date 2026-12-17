@@ -10,9 +10,18 @@ Short records: context, decision, consequence. The scope is a local case study w
 
 ## ADR-2: Modular monolith with two projects
 
-**Decision.** `LogisticsTenderDemo.Core` has the rules and no package references. `LogisticsTenderDemo` has the UI, API, services and EF Core. There is no separate Infrastructure project, no mediator and no repository wrapper: `DbContext` already is a unit of work with repositories.
-**Why not microservices.** Awarding changes a tender, an offer and the audit history together. In one database this is one transaction. Split into services, it would need sagas and compensation, with no benefit at this size.
-**Consequence.** If a second UI or a worker appears, the service folder can move to its own project.
+**Context.** Awarding a tender changes the tender, the winning offer and the audit history in one transaction. Splitting those writes across independently owned databases would introduce partial failure and recovery work.
+
+**Decision.** Keep two production projects. `LogisticsTenderDemo.Core` owns the domain rules. `LogisticsTenderDemo` hosts the UI, API, services and persistence. Group files by responsibility so a developer can find all routes, mappings or operational commands in one place. A feature change may touch several folders. The [award example](architecture.md#changing-an-award-rule) shows the trade-off.
+
+**Alternatives considered**
+
+- **Separate Application and Infrastructure assemblies.** Stronger dependency checks would require moving EF queries and locking behind application-owned interfaces. The current workflows benefit from keeping transaction boundaries visible in the service methods.
+- **Generic repository.** EF Core already tracks the changes saved together. A common CRUD interface would still need special operations for filtered projections, row locks and conflict handling.
+- **Mediator.** A direct call from a page to a named service method keeps the call path short. A mediator would become useful if many commands needed the same validation, authorization or logging pipeline.
+- **Feature folders.** Grouping files under Tenders, Offers and Contracts could reduce navigation as each workflow grows. Shared queries and cross-feature transactions would still need explicit ownership.
+
+**When to revisit.** If a worker needs the same use cases without the web host, first identify their dependencies on EF Core, notifications and provider adapters. Extract the shared operations and define narrow interfaces where implementations need to vary. Moving the service files alone would leave those dependencies in place.
 
 ## ADR-3: `IDbContextFactory`, one context per operation
 
