@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Short records: context, decision, consequence. All decisions are for a small local learning project.
+Short records: context, decision, consequence. The scope is a local case study with few users. [architecture.md](architecture.md) shows how the parts work together.
 
 ## ADR-1: Interactive Server, enabled per page
 
@@ -32,7 +32,7 @@ Short records: context, decision, consequence. All decisions are for a small loc
 - Submitting an offer takes `FOR SHARE` on the tender. The insert does not change the tender row, so `xmin` alone would not notice a tender that closes at the same moment.
 - A signature event takes `FOR UPDATE` on the contract. A parallel duplicate then waits and is recognised as a duplicate instead of failing with a conflict.
 
-**Consequence.** The second user gets a clear conflict message. Nothing is overwritten silently.
+**Consequence.** The second user gets a clear conflict message. Nothing is overwritten silently. The rules depend on PostgreSQL features, so another database would need different mechanisms. All races and their tests are listed in [concurrency.md](concurrency.md).
 
 ## ADR-6: Signature provider behind an interface, simulated only
 
@@ -42,7 +42,7 @@ Short records: context, decision, consequence. All decisions are for a small loc
 ## ADR-7: Cookie login with fixed demo accounts
 
 **Decision.** Three accounts (one buyer, two carriers) share one password that is generated locally. Services check role and ownership on the server. The carrier name comes from the cookie, never from the form.
-**Why not ASP.NET Core Identity.** Registration, password reset and user tables would add many files and teach little about this workflow.
+**Why not ASP.NET Core Identity.** Registration, password reset and user tables would add many files that have nothing to do with the workflow.
 **Consequence.** Local use only. There is no lockout, no password change and no HTTPS. Data Protection keys are stored unencrypted in the same database, so logins survive restarts; a real system would encrypt them.
 
 ## ADR-8: Local Kubernetes with one web replica
@@ -54,3 +54,20 @@ Short records: context, decision, consequence. All decisions are for a small loc
 
 **Decision.** `dotnet LogisticsTenderDemo.dll smoke` runs the same end-to-end check in every environment. It refuses to run unless `Demo__SmokeEnabled=true`.
 **Consequence.** One check instead of one per shell. Test code is part of the image, which is acceptable for a demo but not for a product. The workflow steps call the services and do not click in a browser.
+
+## ADR-10: The result of a write does not depend on the read after it
+
+**Context.** Pages reload after every change. A failed reload was reported as a failed change, which invited users to submit an offer twice. It also replaced the real reason when the change itself was rejected. Notifications that arrived during an own change were ignored and could be lost.
+**Decision.** `AppComponent` has separate paths and messages for changes and loads. Every load has a number, and only the newest one may change the page. Notifications always start a load. After a failed load, changes on that page are disabled until a refresh succeeds: the database check protects the current state, but cannot know that the user decided on an old list.
+**Consequence.** A page may read twice after its own change. A state management library was not needed.
+
+## ADR-11: One notification for a tender, its offers and its contract
+
+**Decision.** `TenderChangeNotifier` carries only a tender ID. `ContractService` publishes the tender of the contract after each commit, and pages reload what they show.
+**Why not one event per change type.** Pages would have to know which events matter to them. A reload from the database is always correct.
+**Consequence.** Some pages reload although nothing changed for them. With few users this is cheap.
+
+## ADR-12: The deadline limits offers, not the status
+
+**Decision.** A tender stays `Open` after its deadline until the buyer closes or awards it. `Tender.AcceptsOffers` is the one rule for domain and page. See [business-workflows.md](business-workflows.md#the-submission-deadline).
+**Consequence.** No background job is needed. Lists show such a tender as `Open` next to its past deadline.

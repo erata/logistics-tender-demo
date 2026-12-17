@@ -1,13 +1,13 @@
-@* Split example: the code is in OfferList.razor.cs because it has lifecycle and subscription logic. *@
 @inherits AppComponent
 
 <section aria-labelledby="offers-heading">
     <h2 id="offers-heading">Offers</h2>
-    <ErrorMessage Message="@Error" />
+    <WarningMessage Message="@(_offers is null ? null : RefreshWarning)" OnRefresh="ReloadAsync" />
 
     @if (_offers is null)
     {
-        if (Error is null)
+        <ErrorMessage Message="@LoadError" />
+        if (LoadError is null)
         {
             <p role="status">Loading offers…</p>
         }
@@ -29,7 +29,7 @@
             @foreach (var offer in _offers)
             {
                 @* @key ties each card to its offer, so sorting moves cards instead of rewriting their content. *@
-                <OfferCard @key="offer.Id" Offer="offer" CanSelect="CanAward" Disabled="AwardDisabled" OnSelect="OnAward" />
+                <OfferCard @key="offer.Id" Offer="offer" CanSelect="CanAward" Disabled="AwardDisabled || Outdated" OnSelect="OnAward" />
             }
         </div>
     }

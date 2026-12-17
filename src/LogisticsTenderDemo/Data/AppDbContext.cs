@@ -7,6 +7,13 @@ namespace LogisticsTenderDemo.Data;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     : DbContext(options), IDataProtectionKeyContext
 {
+    // Unique constraints that two users can violate without a programming error. Services name the ones they
+    // expect when they save, see DbContextExtensions.SaveOrConflictAsync.
+    public const string OneWinnerPerTender = "UX_Offers_OneWinnerPerTender";
+    public const string OneContractPerTender = "IX_Contracts_TenderId";
+    public const string OneContractPerOffer = "IX_Contracts_OfferId";
+    public const string OneRecordPerSignatureEvent = "PK_ProcessedSignatureEvents";
+
     public DbSet<Tender> Tenders => Set<Tender>();
     public DbSet<Offer> Offers => Set<Offer>();
     public DbSet<Contract> Contracts => Set<Contract>();
@@ -40,7 +47,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<Tender>().WithMany().HasForeignKey(o => o.TenderId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(o => o.TenderId);
             // Partial unique index: many losing offers, but at most one winner per tender.
-            e.HasIndex(o => o.TenderId, "UX_Offers_OneWinnerPerTender").IsUnique().HasFilter("\"IsWinner\"");
+            e.HasIndex(o => o.TenderId, OneWinnerPerTender).IsUnique().HasFilter("\"IsWinner\"");
             e.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Offers_Price", "\"PriceEur\" > 0");
@@ -57,15 +64,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Ignore(c => c.SignatureIdempotencyKey);
             e.HasOne<Tender>().WithMany().HasForeignKey(c => c.TenderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Offer>().WithMany().HasForeignKey(c => c.OfferId).OnDelete(DeleteBehavior.Restrict);
-            e.HasIndex(c => c.TenderId).IsUnique();
-            e.HasIndex(c => c.OfferId).IsUnique();
+            e.HasIndex(c => c.TenderId).IsUnique().HasDatabaseName(OneContractPerTender);
+            e.HasIndex(c => c.OfferId).IsUnique().HasDatabaseName(OneContractPerOffer);
             e.HasIndex(c => c.SignatureRequestId).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("CK_Contracts_Status", StatusIn<ContractStatus>()));
         });
 
         model.Entity<ProcessedSignatureEvent>(e =>
         {
-            e.HasKey(p => p.EventId);
+            e.HasKey(p => p.EventId).HasName(OneRecordPerSignatureEvent);
             e.Property(p => p.EventId).HasMaxLength(128);
             e.Property(p => p.RequestId).HasMaxLength(64);
             e.Property(p => p.Outcome).HasConversion<string>().HasMaxLength(20);

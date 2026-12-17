@@ -29,7 +29,7 @@ try {
         Start-Sleep -Seconds 2
         $client = New-Object Net.Sockets.TcpClient
         try { $client.Connect('127.0.0.1', [int]$dbPort) }
-        catch { throw "PostgreSQL runs, but port $dbPort is not reachable. Change DB_PORT in .env (see README, Troubleshooting)." }
+        catch { throw "PostgreSQL runs, but port $dbPort is not reachable. Change DB_PORT in .env (see docs/deployment.md, Troubleshooting)." }
         finally { $client.Dispose() }
     }
     if ($Command -ne 'smoke') {

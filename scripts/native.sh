@@ -19,7 +19,7 @@ case "$command" in
     docker compose up -d --wait db
     sleep 2
     (exec 3<>"/dev/tcp/127.0.0.1/${db_port:-15432}") 2>/dev/null || {
-      echo "ERROR: PostgreSQL runs, but port ${db_port:-15432} is not reachable. Change DB_PORT in .env (see README, Troubleshooting)." >&2
+      echo "ERROR: PostgreSQL runs, but port ${db_port:-15432} is not reachable. Change DB_PORT in .env (see docs/deployment.md, Troubleshooting)." >&2
       exit 1
     }
     dotnet build src/LogisticsTenderDemo

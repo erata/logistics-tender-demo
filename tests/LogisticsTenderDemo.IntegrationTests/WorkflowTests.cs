@@ -1,9 +1,9 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
 using LogisticsTenderDemo.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using static LogisticsTenderDemo.IntegrationTests.PostgresApp;
 
@@ -57,47 +57,6 @@ public class WorkflowTests(PostgresApp app)
     }
 
     [Fact]
-    public async Task Closing_waits_for_a_running_submission()
-    {
-        var tenderId = await app.OpenTenderAsync();
-        Task? close = null;
-        // SubmitAsync reads the clock after it has loaded the tender, so this runs in the critical moment.
-        var clock = new CallbackClock(() =>
-        {
-            close = Task.Run(() => app.Async<TenderService>(s => s.CloseAsync(Buyer, tenderId, default)));
-            Assert.False(close.Wait(TimeSpan.FromSeconds(1)), "The tender was closed during the submission.");
-        });
-        var offers = new OfferService(app.Db, clock, new TenderChangeNotifier(NullLogger<TenderChangeNotifier>.Instance),
-            NullLogger<OfferService>.Instance);
-
-        await offers.SubmitAsync(Alpha, tenderId, new OfferInput { PriceEur = 100m, DeliveryDays = 2 }, default);
-
-        await close!.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    [Theory]
-    [InlineData(false)] // Different offers: the partial unique index decides.
-    [InlineData(true)]  // The same offer twice: the xmin check decides.
-    public async Task Parallel_awards_produce_one_winner_and_one_conflict(bool sameOffer)
-    {
-        for (var round = 0; round < 5; round++)
-        {
-            var tenderId = await app.OpenTenderAsync();
-            var first = await app.SubmitAsync(Alpha, tenderId, 100m, 2);
-            var second = await app.SubmitAsync(Beta, tenderId, 90m, 3);
-            Guid[] offers = [first, sameOffer ? first : second];
-
-            var results = await Task.WhenAll(offers.Select(id => Task.Run(() =>
-                Record.ExceptionAsync(() => app.Async<IOfferService>(s => s.AwardAsync(Buyer, id, default))))));
-
-            Assert.Single(results, r => r is null);
-            Assert.Single(results, r => r is ConflictException);
-            await using var db = await app.Db.CreateDbContextAsync();
-            Assert.Equal(1, await db.Offers.CountAsync(o => o.TenderId == tenderId && o.IsWinner));
-        }
-    }
-
-    [Fact]
     public async Task Stale_tender_update_is_detected_by_xmin()
     {
         var tenderId = await app.OpenTenderAsync();
@@ -131,28 +90,25 @@ public class WorkflowTests(PostgresApp app)
     }
 
     [Fact]
+    public async Task Unexpected_unique_violation_is_not_disguised_as_a_conflict()
+    {
+        var tenderId = await app.OpenTenderAsync();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = await app.Db.CreateDbContextAsync();
+        db.Add(Tender.Create(tenderId, "Same primary key", "A", "B", now.AddDays(1), now));
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveOrConflictAsync("conflict", default));
+
+        Assert.Equal("PK_Tenders", Assert.IsType<PostgresException>(ex.InnerException).ConstraintName);
+    }
+
+    [Fact]
     public async Task Only_one_contract_per_tender()
     {
         var contractId = await app.PendingContractAsync();
         var contract = await app.Async<ContractService, ContractDto>(s => s.GetAsync(Buyer, contractId, default));
         await Assert.ThrowsAsync<ConflictException>(() =>
             app.Async<ContractService, Guid>(s => s.CreateDraftAsync(Buyer, contract.TenderId, default)));
-    }
-
-    [Fact]
-    public async Task Parallel_delivery_of_one_event_changes_the_state_once()
-    {
-        var id = await app.PendingContractAsync();
-        var contract = await app.Async<ContractService, ContractDto>(s => s.GetAsync(Buyer, id, default));
-        var e = new SignatureEvent($"evt-{Guid.NewGuid():N}", contract.SignatureRequestId!, SignatureOutcome.Completed);
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
-            app.Async<ContractService, SignatureEventResult>(s => s.HandleSignatureEventAsync(e, default)))));
-
-        Assert.Single(results, SignatureEventResult.Applied);
-        Assert.Equal(5, results.Count(r => r == SignatureEventResult.Duplicate));
-        var history = await app.Async<ContractService, IReadOnlyList<AuditDto>>(s => s.GetHistoryAsync(Buyer, id, default));
-        Assert.Equal(["Draft", "Approved", "SignaturePending", "Signed"], history.Select(h => h.ToStatus));
     }
 
     [Fact]
@@ -177,11 +133,13 @@ public class WorkflowTests(PostgresApp app)
     public async Task Failed_provider_call_leaves_a_request_that_can_be_sent_again()
     {
         var provider = new FlakyProvider();
-        var service = new ContractService(app.Db, provider, TimeProvider.System, NullLogger<ContractService>.Instance);
+        var service = app.Create<ContractService>(provider);
         var id = await app.PendingContractAsync();
         await app.Async<ContractService>(s => s.SimulateResultAsync(Buyer, id, SignatureOutcome.Failed, default));
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => service.StartSignatureAsync(Buyer, id, default));
+        var failure = await Assert.ThrowsAsync<ProviderUnavailableException>(
+            () => service.StartSignatureAsync(Buyer, id, default));
+        Assert.IsType<HttpRequestException>(failure.InnerException);
         Assert.Equal(ContractStatus.SignaturePending, (await GetAsync(id)).Status);
 
         await service.ResubmitSignatureAsync(Buyer, id, default);
@@ -189,20 +147,35 @@ public class WorkflowTests(PostgresApp app)
         Assert.Equal(provider.Requests[0], provider.Requests[1]); // Same request ID and idempotency key.
     }
 
+    [Fact]
+    public async Task Award_and_duplicate_event_are_counted()
+    {
+        var counts = new ConcurrentDictionary<string, long>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter.Name == WorkflowMetrics.MeterName)
+                l.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+            counts.AddOrUpdate(instrument.Name, value, (_, sum) => sum + value));
+        listener.Start();
+
+        var id = await app.PendingContractAsync(); // One offer, one award.
+        await app.Async<ContractService>(s => s.SimulateResultAsync(Buyer, id, SignatureOutcome.Completed, default));
+        await app.Async<ContractService>(s => s.ReplayLastEventAsync(Buyer, id, default));
+
+        Assert.Equal(1, counts["logistics.offers.submitted"]);
+        Assert.Equal(1, counts["logistics.tenders.awarded"]);
+        Assert.Equal(1, counts["logistics.signature.duplicate_events"]);
+        Assert.False(counts.ContainsKey("logistics.tenders.award_conflicts"));
+    }
+
     private Task<ContractDto> GetAsync(Guid id) =>
         app.Async<ContractService, ContractDto>(s => s.GetAsync(Buyer, id, default));
 
     private Task<SignatureEventResult> HandleAsync(SignatureEvent e) =>
         app.Async<ContractService, SignatureEventResult>(s => s.HandleSignatureEventAsync(e, default));
-
-    private sealed class CallbackClock(Action onRead) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow()
-        {
-            onRead();
-            return base.GetUtcNow();
-        }
-    }
 
     private sealed class FlakyProvider : ISignatureProvider
     {

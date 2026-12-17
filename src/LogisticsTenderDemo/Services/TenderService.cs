@@ -72,7 +72,7 @@ public sealed class TenderService(
         change(tender);
         db.Add(new AuditEntry(
             nameof(Tender), id, from.ToString(), tender.Status.ToString(), actor.UserName, clock.GetUtcNow()));
-        await db.SaveOrConflictAsync("This tender was changed by someone else. Reload and try again.", ct);
+        await db.SaveOrConflictAsync("This tender was changed by someone else. Check its current status before you try again.", ct);
         logger.LogInformation("Tender {TenderId} moved from {From} to {To}", id, from, tender.Status);
         notifier.Publish(id);
     }

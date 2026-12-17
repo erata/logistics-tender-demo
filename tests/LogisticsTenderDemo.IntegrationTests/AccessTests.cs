@@ -84,6 +84,7 @@ public partial class AccessTests(PostgresApp app)
     [Theory]
     [InlineData("//example.org")]
     [InlineData("/\\example.org")]
+    [InlineData("/\t/example.org")] // Browsers remove the tab.
     [InlineData("https://example.org")]
     public async Task Login_does_not_redirect_to_other_sites(string returnUrl)
     {
@@ -92,6 +93,14 @@ public partial class AccessTests(PostgresApp app)
             client, Buyer.UserName, Password, $"/login?ReturnUrl={Uri.EscapeDataString(returnUrl)}");
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.DoesNotContain("example.org", response.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Login_returns_to_the_requested_local_page()
+    {
+        using var client = NewClient();
+        using var response = await PostLoginAsync(client, Buyer.UserName, Password, "/login?ReturnUrl=%2Ftenders");
+        Assert.EndsWith("/tenders", response.Headers.Location!.ToString());
     }
 
     [Fact]

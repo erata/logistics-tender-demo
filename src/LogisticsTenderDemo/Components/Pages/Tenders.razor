@@ -7,8 +7,8 @@
 
 <PageTitle>Tenders - Logistics Tender Demo</PageTitle>
 <h1>Tenders</h1>
-<ErrorMessage Message="@Error" />
-@if (_tenders is not null || Error is null)
+<ErrorMessage Message="@LoadError" />
+@if (_tenders is not null || LoadError is null)
 {
     <TenderList Tenders="_tenders" />
 }
@@ -17,6 +17,7 @@
     <EditForm Model="_input" OnValidSubmit="CreateAsync" class="form" Context="form">
         <DataAnnotationsValidator />
         <h2>New tender</h2>
+        <ErrorMessage Message="@ActionError" />
 
         <label for="title">Title</label>
         <InputText id="title" @bind-Value="_input.Title" maxlength="@Tender.TitleMaxLength" />
@@ -45,12 +46,12 @@
     // With prerendering this runs twice: first for the HTML response, then in the circuit.
     // That is why it only reads. Never create or change data here.
     protected override Task OnInitializedAsync() =>
-        LoadAsync(async (actor, ct) => _tenders = await TenderService.ListAsync(actor, ct));
+        LoadAsync(TenderService.ListAsync, tenders => _tenders = tenders);
 
     private async Task CreateAsync()
     {
         var id = Guid.Empty;
-        if (await RunAsync(async (actor, ct) => id = await TenderService.CreateAsync(actor, _input, ct)))
+        if (await ChangeAsync(async (actor, ct) => id = await TenderService.CreateAsync(actor, _input, ct)))
             Navigation.NavigateTo($"/tenders/{id}");
     }
 }

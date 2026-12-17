@@ -18,9 +18,11 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      # Also the dependency audit: NuGet reports known vulnerabilities as warnings, and warnings are errors here.
       - run: dotnet restore LogisticsTenderDemo.slnx --locked-mode
+      - run: dotnet format LogisticsTenderDemo.slnx --verify-no-changes --no-restore
       - run: dotnet build LogisticsTenderDemo.slnx --no-restore -c Release
-      # The integration tests start PostgreSQL with Testcontainers. The runner has Docker.
+      # Needs Docker (PostgreSQL through Testcontainers) and Google Chrome (Playwright). The runner image has both.
       - run: dotnet test LogisticsTenderDemo.slnx --no-build -c Release
       - name: Migrations match the model
         run: |
@@ -32,11 +34,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Compose file and image
+      - name: Image, migration, startup, workflow and restart
         run: |
           bash scripts/init-env.sh
-          docker compose config --quiet
-          docker compose build web
+          docker compose up --build -d
+          docker compose up -d --wait --no-recreate db web
+          bash scripts/compose-smoke.sh
+      - name: Container logs after a failure
+        if: failure()
+        run: docker compose logs migrate web
       - name: Kubernetes manifests render
         run: kubectl kustomize deploy/k8s/base > /dev/null
       - name: Shell scripts parse

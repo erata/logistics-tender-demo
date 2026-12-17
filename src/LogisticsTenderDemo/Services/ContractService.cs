@@ -8,9 +8,11 @@ public sealed class ContractService(
     IDbContextFactory<AppDbContext> dbFactory,
     ISignatureProvider signatureProvider,
     TimeProvider clock,
+    TenderChangeNotifier notifier,
+    WorkflowMetrics metrics,
     ILogger<ContractService> logger)
 {
-    private const string Conflict = "This contract was changed by someone else. Reload and try again.";
+    private const string Conflict = "This contract was changed by someone else. Check its current status before you try again.";
     private const string ProviderActor = "signature-simulator";
 
     public async Task<ContractDto> GetAsync(Actor actor, Guid id, CancellationToken ct)
@@ -58,8 +60,10 @@ public sealed class ContractService(
         var contract = Contract.CreateDraft(Guid.CreateVersion7(), tender, winner, now);
         db.Add(contract);
         db.Add(new AuditEntry(nameof(Contract), contract.Id, null, contract.Status.ToString(), actor.UserName, now));
-        await db.SaveOrConflictAsync("A contract already exists for this tender. Reload to see it.", ct);
+        await db.SaveOrConflictAsync("A contract already exists for this tender.",
+            ct, AppDbContext.OneContractPerTender, AppDbContext.OneContractPerOffer);
         logger.LogInformation("Contract {ContractId} created for tender {TenderId}", contract.Id, tenderId);
+        notifier.Publish(tenderId);
         return contract.Id;
     }
 
@@ -67,7 +71,9 @@ public sealed class ContractService(
     {
         actor.RequireBuyer();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        await ChangeAsync(db, await FindAsync(db, id, ct), c => c.Approve(), actor.UserName, ct);
+        var contract = await FindAsync(db, id, ct);
+        var from = await SaveTransitionAsync(db, contract, c => c.Approve(), actor.UserName, ct);
+        AnnounceTransition(contract, from);
     }
 
     /// <summary>
@@ -82,11 +88,13 @@ public sealed class ContractService(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var contract = await FindAsync(db, id, ct);
-            await ChangeAsync(db, contract, c => c.StartSignature($"req-{Guid.CreateVersion7():N}"), actor.UserName, ct);
+            var from = await SaveTransitionAsync(
+                db, contract, c => c.StartSignature($"req-{Guid.CreateVersion7():N}"), actor.UserName, ct);
+            AnnounceTransition(contract, from);
             request = ToRequest(contract);
         }
 
-        await signatureProvider.SubmitAsync(request, ct);
+        await SendAsync(request, ct);
     }
 
     /// <summary>Closes the gap "saved, but the provider call failed": same request ID, same idempotency key.</summary>
@@ -102,7 +110,7 @@ public sealed class ContractService(
             request = ToRequest(contract);
         }
 
-        await signatureProvider.SubmitAsync(request, ct);
+        await SendAsync(request, ct);
     }
 
     /// <summary>
@@ -127,6 +135,7 @@ public sealed class ContractService(
             if (known.RequestId != e.RequestId || known.Outcome != e.Outcome)
                 throw new ConflictException("This event ID was already used with different content.");
             logger.LogInformation("Signature event {EventId} ignored as a duplicate", e.EventId);
+            metrics.DuplicateSignatureEvents.Add(1);
             return SignatureEventResult.Duplicate;
         }
 
@@ -135,8 +144,10 @@ public sealed class ContractService(
 
         // Event record and state change commit together. Either both exist or neither does.
         db.Add(new ProcessedSignatureEvent(e, contract.Id, clock.GetUtcNow()));
-        await ChangeAsync(db, contract, c => c.ApplySignatureResult(e.RequestId, e.Outcome), ProviderActor, ct);
+        var from = await SaveTransitionAsync(
+            db, contract, c => c.ApplySignatureResult(e.RequestId, e.Outcome), ProviderActor, ct);
         await transaction.CommitAsync(ct);
+        AnnounceTransition(contract, from);
         return SignatureEventResult.Applied;
     }
 
@@ -170,14 +181,41 @@ public sealed class ContractService(
         await db.Contracts.SingleOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new NotFoundException("The contract was not found.");
 
-    private async Task ChangeAsync(
+    private async Task SendAsync(SignatureRequest request, CancellationToken ct)
+    {
+        try
+        {
+            await signatureProvider.SubmitAsync(request, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Signature request {RequestId} for contract {ContractId} could not be sent",
+                request.RequestId, request.ContractId);
+            metrics.SignatureRequestFailures.Add(1);
+            throw new ProviderUnavailableException(
+                "The signature request is saved, but it could not be sent to the provider. Use \"Send request again\".", ex);
+        }
+    }
+
+    /// <summary>
+    /// Saves one transition with its audit entry and returns the previous status. The caller may have an open
+    /// transaction, so this method must not announce success: see <see cref="AnnounceTransition"/>.
+    /// </summary>
+    private async Task<ContractStatus> SaveTransitionAsync(
         AppDbContext db, Contract contract, Action<Contract> change, string actor, CancellationToken ct)
     {
         var from = contract.Status;
         change(contract);
         db.Add(new AuditEntry(
             nameof(Contract), contract.Id, from.ToString(), contract.Status.ToString(), actor, clock.GetUtcNow()));
-        await db.SaveOrConflictAsync(Conflict, ct);
+        await db.SaveOrConflictAsync(Conflict, ct, AppDbContext.OneRecordPerSignatureEvent);
+        return from;
+    }
+
+    /// <summary>Call this only after the commit.</summary>
+    private void AnnounceTransition(Contract contract, ContractStatus from)
+    {
         logger.LogInformation("Contract {ContractId} moved from {From} to {To}", contract.Id, from, contract.Status);
+        notifier.Publish(contract.TenderId);
     }
 }

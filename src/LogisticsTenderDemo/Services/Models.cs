@@ -6,7 +6,10 @@ namespace LogisticsTenderDemo.Services;
 // Output: immutable DTO records. Entities never leave the service layer.
 
 public sealed record TenderDto(
-    Guid Id, string Title, string Origin, string Destination, DateTimeOffset DeadlineUtc, TenderStatus Status, int OfferCount);
+    Guid Id, string Title, string Origin, string Destination, DateTimeOffset DeadlineUtc, TenderStatus Status, int OfferCount)
+{
+    public bool AcceptsOffers(DateTimeOffset nowUtc) => Tender.AcceptsOffers(Status, DeadlineUtc, nowUtc);
+}
 
 public sealed record OfferDto(
     Guid Id, Guid TenderId, string CarrierName, decimal PriceEur, int DeliveryDays, DateTimeOffset SubmittedAtUtc, bool IsWinner);

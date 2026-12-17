@@ -1,7 +1,8 @@
 namespace LogisticsTenderDemo.Services;
 
 /// <summary>
-/// Tells open pages in this process that a tender changed, so they can reload from the database.
+/// Tells open pages in this process that a tender, its offers or its contract changed, so they can reload
+/// from the database. Publish only after the commit, or the pages read the old state.
 /// A singleton shared by all users: it carries only an ID and stores no user or session state.
 /// </summary>
 public sealed class TenderChangeNotifier(ILogger<TenderChangeNotifier> logger)

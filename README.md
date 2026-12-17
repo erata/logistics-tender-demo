@@ -1,188 +1,124 @@
-# Logistics Tender Demo
+# Logistics Tender Workflow
 
-A small learning project: buyers publish transport tenders, carriers send offers, the best offer wins and becomes a contract with a **simulated** signature. Built with .NET 10, Blazor Interactive Server, EF Core and PostgreSQL.
+A standalone case study in logistics procurement built with .NET 10, Blazor Interactive Server, EF Core and PostgreSQL.
 
-This is an independent, fictional demo for local use. All data is synthetic. It creates no legally valid documents and is not ready for production.
+Buyers compare carrier offers and select a winner. The project demonstrates how concurrent award attempts are handled and how duplicate events from a simulated signature provider are processed safely.
 
-## What it does
+This is an independent fictional application designed for local use. All business data is synthetic, and electronic signatures are simulated.
 
-- **Dashboard** with tenders, offers and contracts by status
-- **Tenders** with explicit states: Draft → Open → Closed → Awarded
-- **Offers**: submit, sort by price or delivery time, award exactly one, live update on other open pages
-- **Contracts**: Draft → Approved → SignaturePending → Signed or Failed, with retry, duplicate protection and history
-- **Roles**: one buyer and two carriers. A carrier sees only its own offers.
-- **Read-only API**: `GET /api/tenders` and `GET /api/tenders/{id}/offers` (needs the login cookie)
+## Business workflow
+
+1. A buyer creates a transport tender and opens it for offers.
+2. Carriers submit offers until the deadline. Each carrier sees only its own.
+3. The buyer compares offers by price or delivery time and awards exactly one.
+4. The buyer turns the winning offer into a contract, approves it and starts a simulated signature.
+5. The provider reports success or failure. A failed signature can be retried, and a repeated event changes nothing.
+
+Open pages update without a reload when another user changes the tender or its contract. All rules are in [docs/business-workflows.md](docs/business-workflows.md).
+
+## Screenshots
+
+Taken by the browser test from the running application.
+
+| Compare offers | Signed contract after a repeated event |
+|---|---|
+| ![A tender page with two offers sorted by price](docs/images/compare-offers.png) | ![A contract page with its history and the message that a duplicate event was ignored](docs/images/signed-contract.png) |
+
+## Technology stack
+
+| Area | Used here |
+|---|---|
+| Application | .NET 10, ASP.NET Core, Blazor (Interactive Server and static SSR), Minimal API with OpenAPI |
+| Data | EF Core 10, PostgreSQL 17 |
+| Tests | xUnit, bUnit, Testcontainers, Playwright |
+| Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, GitHub Actions (CI only, no deployment) |
+
+## Engineering highlights
+
+- **One winner under concurrency.** PostgreSQL's `xmin` detects stale updates, and a partial unique index allows one winning offer per tender. Status, winner and audit entry are saved in one transaction. → [`OfferService`](src/LogisticsTenderDemo/Services/OfferService.cs)
+- **No offer after closing.** A submission takes a shared row lock, so closing waits for it while other submissions continue.
+- **Idempotent signature events.** The event record and the state change commit together. A duplicate waits for the first delivery and is then ignored. → [`ContractService`](src/LogisticsTenderDemo/Services/ContractService.cs)
+- **Honest feedback in the UI.** A saved change is never reported as failed because the read after it failed, and a slow response never replaces a newer one. → [`AppComponent`](src/LogisticsTenderDemo/Components/AppComponent.cs)
+- **Concurrency tests without luck.** The tests stop operations at defined points and ask PostgreSQL which sessions are blocked, instead of relying on delays. → [`ConcurrencyTests`](tests/LogisticsTenderDemo.IntegrationTests/ConcurrencyTests.cs)
+
+## Quick start
+
+You need Docker with Compose v2. Bash also means Git Bash on Windows.
+
+```bash
+bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
+docker compose up --build -d
+```
+
+The first command creates `.env` with random local passwords. Then open <http://localhost:8080>. If the port is in use, change `WEB_PORT` in `.env`.
+
+`docker compose down` stops everything and keeps the data.
+
+## Demo accounts
+
+| Account | Role |
+|---|---|
+| `buyer` | Creates tenders, awards offers, manages contracts |
+| `carrier-alpha`, `carrier-beta` | Submit offers, each for its own fictional company |
+
+All accounts share the password `DEMO_PASSWORD` from your `.env`. Use a second browser profile to see two users at the same time. The seed data has one open tender with two offers and one draft.
+
+## Architecture
 
 ```mermaid
 flowchart LR
     Browser <-->|"HTML, then SignalR circuit"| Pages["Blazor components"]
-    Client["API client"] -->|JSON| Api["Minimal API"]
+    Client["API client"] -->|"JSON, read-only"| Api["Minimal API"]
     subgraph App["One ASP.NET Core process"]
         Pages --> Services["Application services"]
         Api --> Services
         Services --> Core["Core: rules and state machines"]
-        Services --> Port["ISignatureProvider"] --> Fake["Fake provider (no network)"]
+        Services --> Port["ISignatureProvider"] --> Fake["Simulated provider"]
+        Services -. "change notifier" .-> Pages
     end
-    Services -->|EF Core| Db[(PostgreSQL 17)]
+    Services -->|EF Core| Db[(PostgreSQL)]
     Migrate["migrate command"] --> Db
 ```
 
-## Quick start
+`LogisticsTenderDemo.Core` contains the domain and has no package references. `LogisticsTenderDemo` contains UI, API, services and data access. Details: [docs/architecture.md](docs/architecture.md).
 
-Bash commands work in Git Bash, Linux and macOS. On Windows, use the PowerShell lines. If script execution is blocked, start a script with `powershell -ExecutionPolicy Bypass -File scripts\NAME.ps1`.
+## Important decisions
 
-First create `.env` with random local passwords. It is ignored by git and never overwritten.
-
-```bash
-bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
-```
-
-| Path | You need | URL |
+| Decision | Reason | Price |
 |---|---|---|
-| A. Native | .NET SDK 10.0.4xx (10.0.405 or later), Docker for the database | http://localhost:5141 |
-| B. Docker Compose | Docker with Compose v2 | http://localhost:8080 |
-| C. Rancher Desktop | Rancher Desktop with Kubernetes enabled (tested with dockerd) | http://localhost:8080 (port-forward) |
-| D. Minikube | Minikube, kubectl, Docker | http://localhost:8080 (port-forward) |
+| Modular monolith | An award changes three tables in one transaction | One deployment unit |
+| Interactive Server, components call services directly | No second API and client model for the UI | A connection and server memory per open page |
+| `IDbContextFactory`, one context per operation | A circuit lives too long for a scoped `DbContext` | Services load their data again |
+| PostgreSQL-specific concurrency | The database guarantees the rules, whatever the code does | Bound to PostgreSQL |
+| Signature request saved before the provider call | A failed call can be repeated with the same key | The user must press a button; there is no outbox |
 
-### A. Native .NET
+The full records with alternatives: [docs/decisions.md](docs/decisions.md).
 
-```bash
-bash scripts/native.sh run      # PowerShell: .\scripts\native.ps1 run
-bash scripts/native.sh smoke    # in a second terminal
-```
-
-`run` starts only PostgreSQL in Docker, builds, applies migrations and starts the app. These are the single steps:
+## Testing
 
 ```bash
-docker compose up -d db
-dotnet restore
-dotnet build
-dotnet tool restore                                            # dotnet-ef from .config/dotnet-tools.json
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=15432;Database=logistics;Username=logistics;Password=YOUR_POSTGRES_PASSWORD" --project src/LogisticsTenderDemo
-dotnet user-secrets set "DemoAuth:Password" "YOUR_DEMO_PASSWORD" --project src/LogisticsTenderDemo
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/LogisticsTenderDemo --no-launch-profile -- migrate
-dotnet run --project src/LogisticsTenderDemo
+dotnet test tests/LogisticsTenderDemo.Tests               # domain and components, no Docker
+dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL, needs Docker
+dotnet test tests/LogisticsTenderDemo.E2ETests            # one browser workflow, needs Docker and Google Chrome
 ```
 
-In PowerShell, set the variable first: `$env:ASPNETCORE_ENVIRONMENT = 'Development'`.
+[docs/testing.md](docs/testing.md) explains the strategy. [docs/verification.md](docs/verification.md) records what was run, where, and what was not.
 
-`dotnet ef database update --project src/LogisticsTenderDemo` also works, if `ConnectionStrings__Default` is set as an environment variable. It does not add the demo data.
+## Local deployment options
 
-**Host names differ.** On your machine the database is `localhost:15432` (the published port). Inside Compose and Kubernetes it is `db:5432` (the service name).
+Besides Compose, the application runs natively with the .NET SDK, on Rancher Desktop and on Minikube. Commands and troubleshooting: [docs/deployment.md](docs/deployment.md).
 
-### B. Docker Compose
+## Known limitations
 
-```bash
-docker compose up --build -d
-docker compose ps
-docker compose logs web migrate
-bash scripts/compose-smoke.sh   # PowerShell: .\scripts\compose-smoke.ps1
-docker compose down             # stops everything, KEEPS the data
-```
+- Local use only: HTTP, fixed demo accounts with one shared password, no lockout. This is not production-grade security.
+- One web replica. [Scaling out](docs/architecture.md#scaling-out) needs session affinity and a distributed change notification.
+- If the connection breaks exactly during a commit, the result is unknown to the application. The UI says so and reloads, but offer submissions have no idempotency key. See [docs/concurrency.md](docs/concurrency.md#what-is-not-covered).
+- Signatures are simulated and have no legal effect.
+- Lists have no paging.
+- No license has been chosen yet, so this is not an open-source project.
 
-`docker compose down -v` also **deletes the database volume**. Change `WEB_PORT` or `DB_PORT` in `.env` if a port is in use.
+## Further documentation
 
-### C. Rancher Desktop
-
-Rancher Desktop runs a local k3s cluster. (Rancher Manager is a different product that manages many clusters. You do not need it.) Use the engine that is selected in *Preferences → Container Engine*:
-
-```bash
-bash scripts/k8s.sh deploy --context rancher-desktop --engine docker     # dockerd (moby)
-bash scripts/k8s.sh deploy --context rancher-desktop --engine nerdctl    # containerd
-```
-
-```powershell
-.\scripts\k8s.ps1 deploy -Context rancher-desktop -Engine docker
-```
-
-### D. Minikube
-
-```bash
-minikube start --driver=docker --keep-context
-bash scripts/k8s.sh deploy --context minikube --engine minikube
-```
-
-### Kubernetes commands
-
-The PowerShell script has the same commands with `-Context`, `-Port`, `-Tag`, `-SkipBuild` and `-ConfirmNamespace`.
-
-```bash
-bash scripts/k8s.sh password --context rancher-desktop     # login password of this cluster
-bash scripts/k8s.sh forward  --context rancher-desktop     # http://localhost:8080
-bash scripts/k8s.sh smoke    --context rancher-desktop     # also restarts the pods
-bash scripts/k8s.sh status   --context rancher-desktop     # pods, services, volumes, jobs
-bash scripts/k8s.sh logs     --context rancher-desktop
-bash scripts/k8s.sh stop     --context rancher-desktop     # keeps the data
-bash scripts/k8s.sh reset    --context rancher-desktop --confirm logistics-demo   # DELETES the data
-```
-
-Every `deploy` builds a new image tag, creates the Secret if it is missing, waits for PostgreSQL, runs the migration Job, and only then updates the web app. To redeploy after a code change, run `deploy` again. To go back to an older image, use `--skip-build --tag OLD_TAG`; this does not undo migrations.
-
-The scripts always need an explicit context, accept only `rancher-desktop`, `minikube` and `minikube-*` with a local API address, and never change your current context.
-
-<details>
-<summary>The same steps by hand</summary>
-
-```bash
-TAG=my-build-1; CTX=rancher-desktop; NS=logistics-demo
-docker build -t logistics-tender-demo:$TAG .        # containerd: nerdctl --namespace k8s.io build -t ...
-# Minikube only: docker save -o image.tar logistics-tender-demo:$TAG && minikube image load image.tar
-kubectl --context $CTX apply -f deploy/k8s/base/infra/namespace.yaml
-# Create the Secret "app-secrets" with POSTGRES_PASSWORD, ConnectionStrings__Default and DemoAuth__Password.
-kubectl --context $CTX apply -k deploy/k8s/base/infra
-kubectl --context $CTX -n $NS rollout status statefulset/db
-kubectl kustomize deploy/k8s/base/migrate | sed "s/demo:local/demo:$TAG/; s/name: db-migrate\$/name: db-migrate-$TAG/" | kubectl --context $CTX apply -f -
-kubectl --context $CTX -n $NS wait --for=condition=complete job/db-migrate-$TAG --timeout=180s
-kubectl kustomize deploy/k8s/base/web | sed "s/demo:local/demo:$TAG/" | kubectl --context $CTX apply -f -
-kubectl --context $CTX -n $NS rollout status deployment/web
-kubectl --context $CTX -n $NS port-forward --address 127.0.0.1 svc/web 8080:8080
-```
-
-</details>
-
-## Sign in
-
-Accounts: `buyer`, `carrier-alpha`, `carrier-beta`. They share one password: `DEMO_PASSWORD` in `.env`, or the output of the `password` command on Kubernetes. Use a second browser profile to see both sides at the same time.
-
-Seed data: one open tender (Hamburg → Vienna) with two offers, and one draft (Lyon → Milan). Seeding is safe to repeat and is off by default in `appsettings.json`.
-
-## Tests
-
-```bash
-dotnet test tests/LogisticsTenderDemo.Tests               # rules and components, no Docker
-dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL through Testcontainers, needs Docker
-```
-
-What was tested, where, and what was not: [docs/verification.md](docs/verification.md).
-
-## Troubleshooting
-
-| Symptom | Reason and fix |
-|---|---|
-| The URL shows a different application | Another program uses the port. Change `WEB_PORT` in `.env`, or use `--port` on Kubernetes. |
-| "PostgreSQL runs, but port … is not reachable" on Windows | Windows may have reserved the port. Check with `netsh int ipv4 show excludedportrange protocol=tcp` and choose another `DB_PORT`. |
-| "password authentication failed" | `.env` was recreated, but the old volume still has the old password. Restore `.env`, or delete the data with `docker compose down -v`. |
-| `/health/ready` returns 503 | The database is down or a migration is missing. Look at the log of the migration. |
-| `ErrImageNeverPull`, `ImagePullBackOff` | The image is not in the engine that the cluster uses. Check `--engine` and run `deploy` again. `ImagePullBackOff` on `db` means that `postgres:17.12` could not be downloaded. |
-| `CrashLoopBackOff` | `kubectl --context CTX -n logistics-demo logs deploy/web --previous`. Often a missing Secret key or a wrong connection string. |
-| PVC stays `Pending` | `kubectl --context CTX get storageclass` must show a default class. `describe pvc data-db-0` shows the reason. |
-| Migration failed | The script prints the Job log and leaves the old web version unchanged. Fix the problem and run `deploy` again. |
-| "db" cannot be resolved | `kubectl --context CTX -n logistics-demo get endpoints db` is empty until the database pod is ready. |
-| Page shows "Rejoining the server" | The circuit was lost, for example because the pod or port-forward restarted. Reload the page. Saved data is safe, unsaved input is gone. |
-
-## Known limits
-
-- Local use only: HTTP, a shared demo password, no account management. See [ADR-7](docs/decisions.md).
-- One web replica. See [ADR-8](docs/decisions.md).
-- Signatures are simulated, and nothing is sent to anyone.
-- A signed-in page keeps its identity until it is reloaded, even if the user signs out in another tab.
-- Lists have no paging. This is fine for demo data, but not for thousands of rows.
-- There is no license yet, so this is not an open-source project.
-
-## Documentation
-
-- [Learning guide](docs/learning-guide.md): concepts with code, trade-offs and exercises
-- [Technical Q&A](docs/technical-qa.md): short answers, a 10-minute demo script and debugging exercises
-- [Decisions](docs/decisions.md)
-- [Verification](docs/verification.md)
-- [Public release checklist](docs/public-release-checklist.md)
+- [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
+- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md)
+- [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular

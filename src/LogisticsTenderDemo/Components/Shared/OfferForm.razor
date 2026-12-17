@@ -3,16 +3,18 @@
     <h2>Submit an offer</h2>
     <p>Carrier: <strong>@CarrierName</strong> (from your account)</p>
 
-    <label for="offer-price">Price (EUR)</label>
-    <InputNumber id="offer-price" @bind-Value="_input.PriceEur" step="0.01" aria-describedby="offer-price-error" />
-    <div id="offer-price-error"><ValidationMessage For="() => _input.PriceEur" /></div>
+    <fieldset disabled="@Locked">
+        <label for="offer-price">Price (EUR)</label>
+        <InputNumber id="offer-price" @bind-Value="_input.PriceEur" step="0.01" aria-describedby="offer-price-error" />
+        <div id="offer-price-error"><ValidationMessage For="() => _input.PriceEur" /></div>
 
-    <label for="offer-days">Delivery time (days)</label>
-    <InputNumber id="offer-days" @bind-Value="_input.DeliveryDays" aria-describedby="offer-days-error" />
-    <div id="offer-days-error"><ValidationMessage For="() => _input.DeliveryDays" /></div>
+        <label for="offer-days">Delivery time (days)</label>
+        <InputNumber id="offer-days" @bind-Value="_input.DeliveryDays" aria-describedby="offer-days-error" />
+        <div id="offer-days-error"><ValidationMessage For="() => _input.DeliveryDays" /></div>
+    </fieldset>
 
     @* Not clickable in prerendered HTML: without a circuit the browser would post the form itself. *@
-    <button type="submit" disabled="@(_submitting || !RendererInfo.IsInteractive)">@(_submitting ? "Submitting…" : "Submit offer")</button>
+    <button type="submit" disabled="@Locked">@(_submitting ? "Submitting…" : "Submit offer")</button>
 </EditForm>
 
 @code {
@@ -20,14 +22,20 @@
     private bool _submitting;
 
     [Parameter, EditorRequired] public string CarrierName { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback<OfferInput> OnSubmit { get; set; }
+
+    private bool Locked => _submitting || Disabled || !RendererInfo.IsInteractive;
 
     private async Task SubmitAsync()
     {
         if (_submitting)
             return; // Second click before the disabled button reached the browser.
         _submitting = true;
-        try { await OnSubmit.InvokeAsync(_input); }
+        // A copy, because the receiver reads the values after several awaits. An edit that was already on its
+        // way when the fields were disabled must not change the submitted offer.
+        var submitted = new OfferInput { PriceEur = _input.PriceEur, DeliveryDays = _input.DeliveryDays };
+        try { await OnSubmit.InvokeAsync(submitted); }
         finally { _submitting = false; }
     }
 }

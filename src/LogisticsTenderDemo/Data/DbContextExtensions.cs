@@ -10,19 +10,26 @@ public static class DbContextExtensions
     /// Saves everything in one transaction and turns "someone was faster" into a
     /// <see cref="ConflictException"/> instead of overwriting their change.
     /// </summary>
-    public static async Task SaveOrConflictAsync(this AppDbContext db, string conflictMessage, CancellationToken ct)
+    /// <param name="expectedConstraints">
+    /// Unique constraints that mean "someone was faster" for this operation. Any other violation is a bug and
+    /// stays a <see cref="DbUpdateException"/>, so that it reaches the log with all details.
+    /// </param>
+    public static async Task SaveOrConflictAsync(
+        this AppDbContext db, string conflictMessage, CancellationToken ct, params string[] expectedConstraints)
     {
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateConcurrencyException) // UPDATE ... WHERE xmin = @old matched no row.
+        catch (DbUpdateConcurrencyException ex) // UPDATE ... WHERE xmin = @old matched no row.
         {
-            throw new ConflictException(conflictMessage);
+            throw new ConflictException(conflictMessage, ex);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation
+            && expectedConstraints.Contains(violation.ConstraintName))
         {
-            throw new ConflictException(conflictMessage);
+            throw new ConflictException(conflictMessage, ex);
         }
     }
 

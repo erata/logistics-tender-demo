@@ -7,21 +7,24 @@
 @inject ContractService ContractService
 @inject TenderChangeNotifier Notifier
 @inject NavigationManager Navigation
+@inject TimeProvider Clock
 
 <PageTitle>@(_tender?.Title ?? "Tender") - Logistics Tender Demo</PageTitle>
 <p><a href="/tenders">All tenders</a></p>
 <h1>@(_tender?.Title ?? "Tender")</h1>
-<ErrorMessage Message="@Error" />
+<ErrorMessage Message="@ActionError" />
 
 @if (_tender is null)
 {
-    if (Error is null)
+    <ErrorMessage Message="@LoadError" />
+    if (LoadError is null)
     {
         <p role="status">Loading tender…</p>
     }
 }
 else
 {
+    <WarningMessage Message="@RefreshWarning" OnRefresh="ReloadAsync" />
     <dl class="details">
         <dt>Route</dt>
         <dd>@_tender.Origin → @_tender.Destination</dd>
@@ -35,15 +38,15 @@ else
         <AuthorizeView Roles="@Roles.Buyer">
             @if (_tender.Status == TenderStatus.Draft)
             {
-                <button disabled="@ButtonsDisabled" @onclick="OpenAsync">Open for offers</button>
+                <button disabled="@DecisionsDisabled" @onclick="OpenAsync">Open for offers</button>
             }
             @if (_tender.Status == TenderStatus.Open)
             {
-                <button class="secondary" disabled="@ButtonsDisabled" @onclick="CloseAsync">Close tender</button>
+                <button class="secondary" disabled="@DecisionsDisabled" @onclick="CloseAsync">Close tender</button>
             }
             @if (_tender.Status == TenderStatus.Awarded && _contractId is null)
             {
-                <button disabled="@ButtonsDisabled" @onclick="CreateContractAsync">Create contract draft</button>
+                <button disabled="@DecisionsDisabled" @onclick="CreateContractAsync">Create contract draft</button>
             }
         </AuthorizeView>
         @if (_contractId is { } contractId)
@@ -53,12 +56,21 @@ else
     </div>
 
     @* Hiding the button is only comfort. OfferService.AwardAsync checks the role again. *@
-    <OfferList TenderId="TenderId" CanAward="CanAward" AwardDisabled="ButtonsDisabled" OnAward="AwardAsync" />
+    <OfferList TenderId="TenderId" CanAward="CanAward" AwardDisabled="DecisionsDisabled" OnAward="AwardAsync" />
 
-    @if (_actor?.CarrierName is { } carrierName && _tender.Status == TenderStatus.Open)
+    @* There is no timer: if the deadline passes while the page is open, Tender.SubmitOffer rejects the offer
+       and the refresh after it replaces the form with the notice. *@
+    @if (_tender.Status == TenderStatus.Open && !_tender.AcceptsOffers(Clock.GetUtcNow()))
+    {
+        <p class="info" role="status">
+            The submission deadline has passed, so no new offers are accepted.
+            The buyer can still close the tender or award an offer.
+        </p>
+    }
+    else if (_tender.Status == TenderStatus.Open && _actor?.CarrierName is { } carrierName)
     {
         @* A new key creates a new form instance, which clears the fields after a successful submit. *@
-        <OfferForm @key="_formNumber" CarrierName="@carrierName" OnSubmit="SubmitOfferAsync" />
+        <OfferForm @key="_formNumber" CarrierName="@carrierName" Disabled="DecisionsDisabled" OnSubmit="SubmitOfferAsync" />
     }
 }
 
@@ -84,53 +96,46 @@ else
             return;
         _loadedId = TenderId;
         _tender = null;
-        await LoadAsync(ReadAsync);
+        ActionError = null;
+        await ReloadAsync();
     }
 
-    private async Task ReadAsync(Actor actor, CancellationToken ct)
-    {
-        _actor = actor;
-        var tender = await TenderService.GetAsync(actor, TenderId, ct);
-        _contractId = await ContractService.FindByTenderAsync(actor, TenderId, ct);
-        _tender = tender;
-    }
+    private Task ReloadAsync() => LoadAsync(
+        async (actor, ct) => (
+            Actor: actor,
+            Tender: await TenderService.GetAsync(actor, TenderId, ct),
+            ContractId: await ContractService.FindByTenderAsync(actor, TenderId, ct)),
+        data => (_actor, _tender, _contractId) = data);
 
-    private Task OpenAsync() => ChangeAsync((actor, ct) => TenderService.OpenAsync(actor, TenderId, ct));
-    private Task CloseAsync() => ChangeAsync((actor, ct) => TenderService.CloseAsync(actor, TenderId, ct));
-    private Task AwardAsync(OfferDto offer) => ChangeAsync((actor, ct) => OfferService.AwardAsync(actor, offer.Id, ct));
+    private Task OpenAsync() => ChangeAndReloadAsync((actor, ct) => TenderService.OpenAsync(actor, TenderId, ct));
+    private Task CloseAsync() => ChangeAndReloadAsync((actor, ct) => TenderService.CloseAsync(actor, TenderId, ct));
+    private Task AwardAsync(OfferDto offer) => ChangeAndReloadAsync((actor, ct) => OfferService.AwardAsync(actor, offer.Id, ct));
 
     private async Task SubmitOfferAsync(OfferInput input)
     {
-        if (await ChangeAsync((actor, ct) => OfferService.SubmitAsync(actor, TenderId, input, ct)))
+        if (await ChangeAndReloadAsync((actor, ct) => OfferService.SubmitAsync(actor, TenderId, input, ct)))
             _formNumber++;
     }
 
     private async Task CreateContractAsync()
     {
         var id = Guid.Empty;
-        if (await ChangeAsync(async (actor, ct) => id = await ContractService.CreateDraftAsync(actor, TenderId, ct)))
+        if (await ChangeAndReloadAsync(async (actor, ct) => id = await ContractService.CreateDraftAsync(actor, TenderId, ct)))
             Navigation.NavigateTo($"/contracts/{id}");
     }
 
-    private Task<bool> ChangeAsync(Func<Actor, CancellationToken, Task> change) => RunAsync(async (actor, ct) =>
-    {
-        // Reload also after a failure: after a conflict the user must see the current state.
-        try { await change(actor, ct); }
-        finally { await ReadAsync(actor, ct); }
-    });
+    private Task<bool> ChangeAndReloadAsync(Func<Actor, CancellationToken, Task> change) =>
+        ChangeAsync(change, ReloadAsync);
 
-    private void OnTenderChanged(Guid tenderId)
+    // Also runs during an own change. Ignoring it then could lose a change that another user makes after the
+    // own refresh has read the data. LoadAsync keeps the newest result, so overlapping reloads are harmless.
+    private void OnTenderChanged(Guid tenderId) => _ = InvokeAsync(async () =>
     {
         if (tenderId != TenderId)
             return;
-        _ = InvokeAsync(async () =>
-        {
-            if (Busy)
-                return; // Our own action published this; ChangeAsync reloads anyway.
-            await LoadAsync(ReadAsync, keepError: true);
-            StateHasChanged();
-        });
-    }
+        await ReloadAsync();
+        StateHasChanged();
+    });
 
     protected override void OnDispose() => Notifier.Changed -= OnTenderChanged;
 }

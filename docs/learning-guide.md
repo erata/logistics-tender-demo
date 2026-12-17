@@ -1,16 +1,17 @@
 # Learning guide
 
-For developers who know C# and Angular and are new to Blazor. Every topic has a short explanation, the place in this repository, the trade-off and an exercise.
+For developers who know C# and Angular and want to understand this code base. Every topic names the problem, the place in this repository, the trade-off and an exercise. Reference documentation is in [architecture.md](architecture.md) and [concurrency.md](concurrency.md).
 
-Read these five files first:
+Read these files first:
 
 1. [`TenderDetails.razor`](../src/LogisticsTenderDemo/Components/Pages/TenderDetails.razor): a page with lifecycle, events and child components
 2. [`OfferList.razor.cs`](../src/LogisticsTenderDemo/Components/Shared/OfferList.razor.cs): parameters, loading and live updates
-3. [`OfferService.cs`](../src/LogisticsTenderDemo/Services/OfferService.cs): queries, transactions and concurrency
-4. [`Contract.cs`](../src/LogisticsTenderDemo.Core/Contract.cs): the state machine
-5. [`Program.cs`](../src/LogisticsTenderDemo/Program.cs): how everything is connected
+3. [`AppComponent.cs`](../src/LogisticsTenderDemo/Components/AppComponent.cs): how pages read, write and report errors
+4. [`OfferService.cs`](../src/LogisticsTenderDemo/Services/OfferService.cs): queries, transactions and concurrency
+5. [`Contract.cs`](../src/LogisticsTenderDemo.Core/Contract.cs): the state machine
+6. [`Program.cs`](../src/LogisticsTenderDemo/Program.cs): how everything is connected
 
-Contents: [1 Render modes](#1-render-modes) · [2 Components](#2-components-and-lifecycle) · [3 One click, end to end](#3-one-click-end-to-end) · [4 DI, circuit and DbContext](#4-di-lifetime-circuit-and-dbcontext) · [5 Angular and Blazor](#5-angular-and-blazor) · [6 Domain](#6-domain-rules-and-state-machines) · [7 Concurrency](#7-transactions-and-concurrency) · [8 Adapter and idempotency](#8-adapter-and-idempotency) · [9 EF Core](#9-ef-core-tracking-and-projection) · [10 Security](#10-security) · [11 .NET versions](#11-net-6-to-net-10) · [12 Docker](#12-docker-and-compose) · [13 Kubernetes](#13-kubernetes) · [14 Cloud](#14-why-there-is-no-cloud-deployment)
+Contents: [1 Render modes](#1-render-modes) · [2 Components](#2-components-and-lifecycle) · [3 One click, end to end](#3-one-click-end-to-end) · [4 DI, circuit and DbContext](#4-di-lifetime-circuit-and-dbcontext) · [5 Angular and Blazor](#5-angular-and-blazor) · [6 Domain](#6-domain-rules-and-state-machines) · [7 Concurrency](#7-transactions-and-concurrency) · [8 Adapter and idempotency](#8-adapter-and-idempotency) · [9 EF Core](#9-ef-core-tracking-and-projection) · [10 Security](#10-security) · [11 .NET versions](#11-net-6-to-net-10) · [12 Docker](#12-docker-and-compose) · [13 Kubernetes](#13-kubernetes) · [14 Cloud](#14-why-there-is-no-cloud-deployment) · [15 Service design](#15-application-services) · [16 Testing](#16-unit-tests-and-integration-tests) · [17 Monitoring](#17-monitoring) · [18 Debugging exercises](#18-debugging-exercises) · [19 Self-check](#19-self-check)
 
 ---
 
@@ -66,7 +67,15 @@ flowchart TD
 
 **Forms.** `EditForm` with `DataAnnotationsValidator` checks the attributes of `OfferInput`. `@bind-Value` keeps input and property in sync. The service checks the rules again, because it cannot trust its caller.
 
-**Errors and double clicks.** [`AppComponent`](../src/LogisticsTenderDemo/Components/AppComponent.cs) handles both in one place. A domain message is shown to the user, an unexpected exception is logged and shown as a generic text. `Busy` is set before the first `await`, so a second click returns at once.
+**Reads, writes and double clicks.** [`AppComponent`](../src/LogisticsTenderDemo/Components/AppComponent.cs) handles them in one place.
+
+- `ChangeAsync` runs a write and then a refresh, and reports both separately. Imagine one `try` around both: the offer is saved, the refresh fails, the page says "failed", and the user submits the offer again.
+- `LoadAsync` separates *reading* from *applying*. Between the two, it checks whether a newer load has started. A component has one thread at a time, but every `await` lets another event in.
+- `Busy` is set before the first `await`, so a second click returns at once.
+
+**What could go wrong:** code after an `await` that uses a parameter or a field assumes that nothing has changed. In a circuit, that is never certain.
+
+**Disposal.** A page can disappear while a query runs. `AppComponent.Dispose` unsubscribes and cancels the token. Blazor does not stop the running method, so results after disposal must be harmless.
 
 **Debugging a component.** Set a breakpoint in the handler, as in any C# code. Check in this order: Does the browser show an open WebSocket `_blazor` in the network tab? Is `@rendermode` there? Is the parameter what you expect? Is the exception in the server log?
 
@@ -86,7 +95,7 @@ sequenceDiagram
     participant D as PostgreSQL
     participant O as Other open pages
     B->>C: click over SignalR
-    C->>C: OfferCard.OnSelect, OfferList.OnAward, Busy = true
+    C->>C: OfferCard.OnSelect, OfferList.OnAward, ChangeAsync
     C->>S: AwardAsync(actor, offerId)
     S->>D: read offer and tender
     S->>S: Tender.Award checks the rules
@@ -101,11 +110,13 @@ sequenceDiagram
     C-->>B: only the changed DOM parts
 ```
 
-Files in this order: `OfferCard.razor`, `OfferList.razor`, `TenderDetails.razor` (`AwardAsync`, `ChangeAsync`), `OfferService.AwardAsync`, `Tender.Award`, `DbContextExtensions.SaveOrConflictAsync`.
+Files in this order: `OfferCard.razor`, `OfferList.razor`, `TenderDetails.razor` (`AwardAsync`), `AppComponent.ChangeAsync`, `OfferService.AwardAsync`, `Tender.Award`, `DbContextExtensions.SaveOrConflictAsync`.
 
 **Exercise.** Start natively and set a breakpoint in each file. Then set `Microsoft.EntityFrameworkCore.Database.Command` to `Information` in `appsettings.Development.json` and find the `UPDATE` with `xmin` in its `WHERE`.
 
 ## 4. DI lifetime, circuit and DbContext
+
+A **circuit** is the server-side state of one open page: component instances, scoped services and the last rendered output. SignalR carries events up and DOM changes down. If the process stops, the circuit is gone.
 
 | Lifetime | In a web API | In Interactive Server |
 |---|---|---|
@@ -180,7 +191,7 @@ export class OfferList {
 
 Signals hold a *current value*. RxJS describes *events over time*, with operators such as `debounceTime` and `switchMap`. They work together through `toSignal` and `toObservable`. Decorator inputs remain supported.
 
-`OfferList.razor.cs` solves the `switchMap` problem by hand: `_loadNumber` ignores a slow answer to an old request.
+`AppComponent.LoadAsync` solves the `switchMap` problem by hand: `_loadNumber` ignores a slow answer, or a late error, of an old request.
 
 **Change detection.** Since v21, new Angular apps run without Zone.js ("zoneless"). Since v22, components without a setting use `OnPush`, and the old behaviour is called `Eager`. Angular re-checks a view when a signal in its template changes. Blazor re-renders a component after its own events and when its parent passes parameters. No value is tracked. `ShouldRender` can skip a render, but you rarely need it.
 
@@ -227,13 +238,13 @@ Rules exist at three levels, each for a different reason: the form gives quick f
 
 **Optimistic concurrency.** PostgreSQL stores a hidden version `xmin` in every row. EF Core adds it to the update: `UPDATE ... WHERE "Id" = @id AND xmin = @old`. Zero changed rows means that somebody was faster. `SaveOrConflictAsync` turns this into a message for the user.
 
-**Database rule.** The partial unique index `UX_Offers_OneWinnerPerTender` allows one row with `IsWinner = true` per tender, whatever the code does. If two buyers choose *different* offers, this index stops the second one. If both choose the *same* offer, the index has no objection, and the `xmin` check on the tender finds the conflict. `Parallel_awards_produce_one_winner_and_one_conflict` tests both cases.
+**Database rule.** The partial unique index `UX_Offers_OneWinnerPerTender` allows one row with `IsWinner = true` per tender, whatever the code does. If two buyers choose *different* offers, this index stops the second one. If both choose the *same* offer, the index has no objection, and the `xmin` check on the tender finds the conflict. `Two_awards_based_on_the_same_state_produce_one_winner_and_one_conflict` tests both cases.
 
 **Row locks, where a version is not enough.** Submitting an offer only inserts a row. The tender row does not change, so `xmin` cannot notice that it was closed in between. `SubmitAsync` therefore reads the tender with `FOR SHARE`: offers can still arrive in parallel, but closing waits.
 
 **Trade-off.** Optimistic checks cost nothing when there is no conflict, and the loser has to try again. Locks avoid the retry but make others wait, so keep them short and never hold one during a network call.
 
-**Exercise.** Remove `FOR SHARE` from `OfferService.SubmitAsync` and run the integration tests. One test fails. How does its `CallbackClock` hit exactly the critical moment? Then write the same kind of test for awarding during a submission.
+**Exercise.** Remove `FOR SHARE` from `OfferService.SubmitAsync` and run the integration tests. One test fails. How does its `BeforeSave` interceptor hit exactly the critical moment, and how does the test know that closing really waits? Then write the same kind of test for awarding during a submission.
 
 ## 8. Adapter and idempotency
 
@@ -245,7 +256,7 @@ Rules exist at three levels, each for a different reason: the form gives quick f
 2. Call the provider with an idempotency key. No transaction is open.
 3. Later, receive an event with the result.
 
-What if step 2 fails? The request ID is already saved, so *Send request again* repeats **the same** request. The provider can recognise the key and does not start a second signature.
+What if step 2 fails? `SendAsync` logs the cause and throws a `ProviderUnavailableException` that tells the user what is saved. The request ID is already stored, so *Send request again* repeats **the same** request. The provider can recognise the key and does not start a second signature.
 
 **Receiving events.** Providers often deliver "at least once", so duplicates are normal. `HandleSignatureEventAsync` stores the event ID and changes the state **in one transaction**.
 
@@ -282,11 +293,12 @@ The offer count is a subquery in the same statement. Loading each tender's offer
 
 ## 10. Security
 
+- **Authentication** answers "who are you?": the cookie middleware. **Authorization** answers "may you do this?": `RequireBuyer` for actions and `OffersVisibleTo` for data.
 - **Identity comes from the server.** `Actor` is built from the encrypted cookie (`DemoAccounts.ToActor`). `OfferInput` has no carrier field that somebody could change.
 - **Hiding a button is not authorization.** `AuthorizeView` makes the page friendly. `actor.RequireBuyer()` in the service protects the data.
 - **Resource checks.** `OffersVisibleTo(actor)` filters in SQL for pages and API alike. Somebody else's contract is "not found", so its existence is not revealed.
 - **Antiforgery.** Login and logout are normal form posts and need a token. The cookie is `SameSite=Strict` and `HttpOnly`.
-- **Open redirect.** `Login.IsLocal` refuses `//example.org`.
+- **Open redirect.** `Login.razor` follows a return URL only if `RedirectHttpResult.IsLocalUrl` accepts it. `//example.org` starts with a slash, but leads to another site.
 - **Logs** contain IDs and status names. They contain no prices, passwords or connection strings.
 
 **Exercise.** Remove the filter in `OffersVisibleTo` and run the integration tests. Which tests fail? Is there a place in the UI that no test covers?
@@ -306,6 +318,7 @@ The offer count is a subquery in the same statement. Loading each tender's offer
 | Built-in OpenAPI, `Guid.CreateVersion7` | .NET 9 | `/openapi/v1.json` in Development |
 | Constructor injection in components | .NET 9 | `OfferList.razor.cs` |
 | `401` instead of a login redirect for API endpoints | .NET 10 | Checked in `AccessTests.cs` |
+| `IsLocalUrl`, `WebApplicationFactory.UseKestrel` | .NET 10 | `Login.razor`, the browser test |
 | Named query filters | EF Core 10 | Not used: the filter here depends on the caller and should be visible |
 
 Short examples of features that are **not** in the code:
@@ -331,7 +344,7 @@ extension(Tender tender) { public bool IsFinal => tender.Status == TenderStatus.
 
 **Newer than this project.** .NET 11 with C# 15 was released in November 2026. C# 15 adds, for example, union types and closed hierarchies, which would suit `SignatureEventResult`. .NET 10 is the LTS version, supported until November 2028, so it stays the target.
 
-**Exercise.** Write a minimal `Program.cs` from an empty file: one service, one endpoint, one health check. Use the documentation, but no template and no AI.
+**Exercise.** Write a minimal `Program.cs` from an empty file: one service, one endpoint, one health check. Use the documentation, but no template.
 
 Docs: [.NET 10](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-10/overview), [C# 14](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-14), [EF Core 10](https://learn.microsoft.com/ef/core/what-is-new/ef-core-10.0/whatsnew), [C# 15](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-15)
 
@@ -366,14 +379,87 @@ Docs: [.NET 10](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-10/over
 
 **Port-forward** is a tunnel from your machine to one pod, through the Kubernetes API. It also carries WebSockets, which Blazor needs. It ends when the pod is replaced, and sometimes when a browser drops a connection, so the `forward` command of the scripts reconnects.
 
-**Scaling out Blazor Server.** A circuit is memory in one pod. With two replicas you need session affinity, shared Data Protection keys (they are already in the database) and a plan for users whose pod stops. Redis does not move circuits. See [ADR-8](decisions.md).
+**Scaling out Blazor Server.** A circuit is memory in one pod. With two replicas you need session affinity, shared Data Protection keys (they are already in the database) and a plan for users whose pod stops. Redis does not move circuits. See [Scaling out](architecture.md#scaling-out).
 
 **Exercise.** Run `kubectl --context rancher-desktop -n logistics-demo delete pod db-0` while the app is open. Watch the pods, `/health/live` and `/health/ready`. Which pod restarts and which one only becomes "not ready"? Is the data still there?
 
 ## 14. Why there is no cloud deployment
 
-Everything this project teaches works on one machine. A cloud cluster would add cost, credentials and cleanup work, but no new Blazor knowledge.
+Everything in this case study works on one machine. A cloud cluster would add cost, credentials and cleanup work, but would show nothing new about the workflow.
 
 If you use a cloud later: set a budget and an alert **before** creating the first resource, put everything in one resource group, and delete the group after the exercise. Alerts arrive with a delay and usually do not stop anything. Typical forgotten costs are load balancers, disks, public IP addresses and logs.
 
 **Exercise.** List the resources a cloud version would need: cluster, database, registry, load balancer, certificate, log storage. Look up the monthly price of each in a price calculator, without creating anything.
+
+## 15. Application services
+
+**Problem.** Somebody has to load entities, check permissions, call the domain, save, log and inform other pages. In a component this code would be tied to the UI. In an entity it would be tied to the database.
+
+**Here.** Every writing method in `Services/` has the same steps: check the role → create a context → load → call **one** domain method → save with an audit entry → after the commit, log and publish. `TenderService.ChangeStatusAsync` is the shortest example. Read it next to `Tender.Close`: the service knows *how* to save, and the entity knows *whether* the change is allowed.
+
+**The order matters.** `ContractService.HandleSignatureEventAsync` has an open transaction. `SaveTransitionAsync` therefore must not log "moved to Signed", because the commit can still fail. `AnnounceTransition` does that afterwards.
+
+**Alternatives.** A mediator with one handler per command gives more structure in large teams and more files everywhere. A repository interface would hide projections and locks, and those are the interesting part here.
+
+**Exercise.** Add "withdraw my offer" for carriers: a domain rule, a service method with a lock, a button and tests. Which existing method is the best template, and why is `xmin` alone not enough?
+
+## 16. Unit tests and integration tests
+
+| Question | Test | Example |
+|---|---|---|
+| Is the rule right? | Unit test, milliseconds | `TenderRulesTests` |
+| Does the component react correctly? | bUnit with a fake service | `OfferComponentTests` |
+| Does the database really refuse it? | Integration test | `ConcurrencyTests` |
+| What does the user see when part of it fails? | bUnit on real services | `PageTests` |
+| Do browser, cookie and circuit work together? | Browser test | `TenderToSignatureTests` |
+
+**Controlling time.** Asynchronous tests need a decision about *when* something happens. `TaskCompletionSource` lets a test complete request 2 before request 1 (`OfferList_shows_the_newest_of_two_overlapping_refreshes`). `Task.Delay` only makes that likely. See [testing.md](testing.md) for the database version of this idea.
+
+**Trade-off.** Integration tests are slower and need Docker. A fake database would be fast and wrong.
+
+**Exercise.** In `AppComponent.LoadAsync`, remove the comparison of the load numbers. Predict which tests fail before you run them.
+
+## 17. Monitoring
+
+| Signal | Question | Here |
+|---|---|---|
+| Health | Should this instance get traffic? | `/health/live`, `/health/ready` |
+| Log | What happened to this contract? | Structured messages with IDs and a trace ID |
+| Metric | Does it happen more often than usual? | `WorkflowMetrics` |
+| Trace | Where was the time spent? | Not exported. ASP.NET Core creates the trace IDs. |
+
+The counters have no tags. A tag with a tender ID would create one time series per tender and make the monitoring system slow and expensive. IDs belong in logs.
+
+**Exercise.** Write a counter for rejected offers with one tag `reason` that can have only two values. Why is this tag acceptable?
+
+## 18. Debugging exercises
+
+Work on a branch, and undo the change afterwards.
+
+**1. The list that does not change.** In `OfferList.razor.cs`, move the loading from `OnParametersSetAsync` to `OnInitializedAsync`. Run the component tests. Which tests fail, and what would a user see?
+<details><summary>Hint</summary>The parent changes <code>TenderId</code>, but the child instance stays. <code>OnInitializedAsync</code> does not run again.</details>
+
+**2. The useless message.** In `DbContextExtensions.cs`, delete the first `catch` block (`DbUpdateConcurrencyException`). Run the integration tests. Which exception arrives instead, and which text would the user see? Why does the award test with two *different* offers still pass?
+<details><summary>Hint</summary>Follow the exception to <code>AppComponent.TryAsync</code>. The data is still safe. With different offers, the unique index reports the conflict, and that is the second <code>catch</code>.</details>
+
+**3. Alive but not ready.** Start Compose and run `docker compose stop db`. Compare `/health/live`, `/health/ready`, `docker compose ps` and the log of `web`. Why does the container keep running? Start the database again and watch what happens.
+<details><summary>Hint</summary>Live does not check the database. Docker marks the container as unhealthy but does not restart it.</details>
+
+**4. The lie in the log.** In `ContractService.HandleSignatureEventAsync`, move `AnnounceTransition` above the commit. Which test fails? Describe what a support engineer would conclude from that log.
+<details><summary>Hint</summary>Search the test for <code>FailingCommit</code>.</details>
+
+**5. The silent page.** Remove `notifier.Publish(tenderId)` from `ContractService.CreateDraftAsync`. Open one tender in two browsers and create the contract in the first. What does the second one offer, and what happens on a click?
+<details><summary>Hint</summary>The data stays correct because of a unique index. Only the page is wrong until the click.</details>
+
+## 19. Self-check
+
+You understand this code base if you can write these parts yourself:
+
+1. A component with a parameter, an `EventCallback` and a loading state
+2. An `EditForm` with validation and double-submit protection
+3. A service method that loads, checks, changes and saves with `IDbContextFactory`
+4. A concurrency token, the matching exception handling, and a test with two contexts
+5. A state transition with a test for every invalid case
+6. A LINQ projection to a DTO, and an explanation of its SQL
+7. A Minimal API endpoint with authorization and ProblemDetails
+8. A multi-stage Dockerfile and a Compose file with a database health check

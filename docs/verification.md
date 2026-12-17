@@ -1,52 +1,54 @@
 # Verification
 
-Last run: 2026-12-17, on one Windows 11 machine, on the working tree before the first commit. Update this file when you test again.
+What was actually run, and where. Last update: 2026-12-17, on one Windows 11 machine, on the working tree after the first commit. Update this file when you test again.
+
+Status values: **Passed**, **Failed**, **Blocked** (by the environment) and **Not executed**. "Earlier version" means that the check passed with the first commit and was not repeated.
 
 ## Status
 
 | Environment | Status | What was done |
 |---|---|---|
-| Build and tests | ✅ Passed | 73 tests, 0 warnings, locked restore |
-| A. Native .NET | ✅ Passed | Bash and PowerShell scripts, the manual steps from the README, smoke, browser, restart |
-| B. Docker Compose | ✅ Passed | Bash and PowerShell smoke, browser, restart, `down` and `up` with the same data |
-| C. Rancher Desktop, dockerd (moby) | ✅ Passed | Deploy, smoke, browser through port-forward, failed migration, stop and redeploy |
-| C. Rancher Desktop, containerd (nerdctl) | ⚠️ **Not tested** | Only the check that refuses the wrong engine was tested |
-| D. Minikube | ✅ Passed, with an older build | Temporary profile with the Docker driver: deploy, smoke, reset. No browser test. Not repeated after the last UI and `forward` changes. |
-| Linux and macOS hosts | ⚠️ **Not tested** | The Bash scripts ran only in Git Bash on Windows |
-| GitHub Actions | ⚠️ **Not tested** | The workflow file exists, but nothing was pushed |
+| Build, format, tests | Passed | Locked restore, 0 warnings, 99 tests. The integration tests ran five times in a row. |
+| Clean copy | Passed | Only the files that git would commit: locked restore, build, unit tests, Compose |
+| Docker Compose | Passed | Build, migration, startup, smoke, restart with the same data (Bash script) |
+| Native .NET | Passed | Bash script: migration, startup, smoke, database outage and recovery. Run before the last change to the offer form and the disabled buttons. |
+| Browser | Passed | One workflow with three users in Google Chrome |
+| PowerShell scripts | Earlier version | Only a syntax check for the current version |
+| Rancher Desktop, dockerd (moby) | Earlier version | Deploy, smoke, port-forward, failed migration, redeploy. The manifests have not changed since and still render. |
+| Minikube | Earlier version | Deploy, smoke, reset. No browser test. |
+| Rancher Desktop, containerd (nerdctl) | Not executed | Only the check that refuses the wrong engine was tested |
+| Linux and macOS hosts | Not executed | The Bash scripts ran only in Git Bash on Windows |
+| GitHub Actions | Not executed | The updated workflow has not been pushed. Its commands were run locally, except `docker compose` on Linux. |
 
-Versions: .NET SDK 10.0.405, ASP.NET Core 10.0.16, EF Core 10.0.16, Npgsql provider 10.0.4, PostgreSQL 17.12, Docker Engine 29.5.3, Compose 5.1.4, Kubernetes 1.33.5 (k3s), Minikube 1.33.1 with Kubernetes 1.30.0, kubectl 1.32 and 1.30.
+Nothing failed in the final run. Nothing was blocked.
+
+Versions: .NET SDK 10.0.405, ASP.NET Core 10.0.16, EF Core 10.0.16, Npgsql provider 10.0.4, PostgreSQL 17.12, Docker Engine 29.5.3, Playwright 1.66.0.
 
 ## Commands and results
 
 | Command | Result |
 |---|---|
-| `dotnet build LogisticsTenderDemo.slnx -c Release -p:RestoreLockedMode=true` | 0 warnings, 0 errors |
-| `dotnet test tests/LogisticsTenderDemo.Tests` | 48 passed |
-| `dotnet test tests/LogisticsTenderDemo.IntegrationTests` | 25 passed, on real PostgreSQL |
-| `dotnet list LogisticsTenderDemo.slnx package --vulnerable --include-transitive` | No known vulnerabilities |
-| `dotnet ef migrations has-pending-model-changes --project src/LogisticsTenderDemo` | No changes |
+| `dotnet restore LogisticsTenderDemo.slnx --locked-mode` | Passed |
+| `dotnet build LogisticsTenderDemo.slnx --no-restore -c Release` | 0 warnings, 0 errors |
+| `dotnet format LogisticsTenderDemo.slnx --verify-no-changes` | No changes |
+| `dotnet test tests/LogisticsTenderDemo.Tests` | 54 passed |
+| `dotnet test tests/LogisticsTenderDemo.IntegrationTests` | 44 passed, on real PostgreSQL |
+| `dotnet test tests/LogisticsTenderDemo.E2ETests` | 1 passed, with Google Chrome |
+| `dotnet ef migrations has-pending-model-changes` | No changes |
+| `dotnet list … package --vulnerable --include-transitive` | No known vulnerabilities |
 | `docker compose config --quiet`, `kubectl kustomize deploy/k8s/base` | Valid |
-| `bash scripts/compose-smoke.sh`, `scripts\compose-smoke.ps1` | `COMPOSE SMOKE PASSED` |
-| `scripts/k8s.sh smoke`, `scripts\k8s.ps1 smoke` | `KUBERNETES SMOKE PASSED` |
+| `bash scripts/compose-smoke.sh` | `COMPOSE SMOKE PASSED` |
+| `bash scripts/native.sh smoke` | `SMOKE PASSED` |
+| Relative links and anchors in all Markdown files | No broken links |
+| Search of the Git history for key patterns, the local passwords and personal paths | Nothing found. This was a pattern search, not a dedicated secret scanner. |
 
-A copy with only the files that git would track also built successfully.
+The regression tests for the defects that are described in [ADR-10](decisions.md#adr-10-the-result-of-a-write-does-not-depend-on-the-read-after-it) and in [concurrency.md](concurrency.md) failed on the previous version of the code before the fixes were made. [testing.md](testing.md#do-the-tests-protect-anything) shows which test fails when a protection is removed.
 
-## What is automated
-
-**Domain tests** cover all state transitions, invalid prices and delivery times, expired and closed tenders, a second award, failure and retry, and a wrong request ID.
-
-**Component tests (bUnit)** cover validation, double submit, the state before the page is interactive, loading, empty and error states, selection, a late answer, and live reload.
-
-**Integration tests** cover migrations, seeding, sorting, parallel awards (different offers and the same offer), the lock between submitting and closing, database constraints, parallel duplicate events, a failed provider call, login, antiforgery, open redirects, roles and ownership.
-
-Removing the `FOR SHARE` lock or the `xmin` conflict handling makes tests fail. This was tried, so these tests do check the protection.
-
-**The smoke check** uses HTTP for health, login, dashboard, contract page and API. It runs the workflow through the application services against the database of the running app. Then the scripts restart database and web, and check that the signed contract is still there. **It does not click in a browser.**
+**The smoke check** uses HTTP for health, login, dashboard, contract page and API. It runs the workflow through the application services against the database of the running app. It does not click in a browser.
 
 ## Browser check
 
-This was done with a temporary script and a local Chrome. The script is not part of the repository. To repeat it by hand:
+The main workflow is automated in [`TenderToSignatureTests`](../tests/LogisticsTenderDemo.E2ETests/TenderToSignatureTests.cs). The longer list below was last checked on 2026-12-17 with the first commit, and was **not repeated** for the current version. To repeat it by hand:
 
 1. Sign in as `buyer`. Submit the empty tender form: four messages appear.
 2. Enter a deadline in the past: the service rejects it. Enter a future deadline, create the draft and open it.
@@ -59,6 +61,8 @@ This was done with a temporary script and a local Chrome. The script is not part
 9. Check the tender list at 360 px width, then sign out. The pages need a login again.
 
 ## Failure checks
+
+The database outage was repeated for the current version. The Kubernetes checks are from the first commit.
 
 - A migration Job with a broken image: the script printed the Job log, stopped with an error, and the old web version kept running.
 - `docker compose stop db`: `/health/live` stayed 200 and `/health/ready` changed to 503. It recovered after the database started.
@@ -74,5 +78,6 @@ This was done with a temporary script and a local Chrome. The script is not part
 ## Not done
 
 - No load test, no accessibility audit with a screen reader, no test in Firefox or Safari.
-- No test with two web replicas. One replica is a decision, see [ADR-8](decisions.md).
-- No history check for secrets, because there are no commits yet. A search of all files that git would track found no generated password and no personal path.
+- No test with two web replicas. One replica is a decision, see [ADR-8](decisions.md#adr-8-local-kubernetes-with-one-web-replica).
+- The metrics were checked by a test, but not with `dotnet-counters` or an exporter.
+- The Mermaid diagrams were not rendered on GitHub.
