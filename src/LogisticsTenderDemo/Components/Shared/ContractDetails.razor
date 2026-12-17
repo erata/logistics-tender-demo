@@ -1,7 +1,8 @@
 @inherits AppComponent
 @inject ContractService Contracts
+@inject TenderChangeNotifier Notifier
 
-<ErrorMessage Message="@Error" />
+<ErrorMessage Message="@ActionError" />
 @if (_message is not null)
 {
     <p class="info" role="status">@_message</p>
@@ -9,13 +10,15 @@
 
 @if (_contract is null)
 {
-    if (Error is null)
+    <ErrorMessage Message="@LoadError" />
+    if (LoadError is null)
     {
         <p role="status">Loading contract…</p>
     }
 }
 else
 {
+    <WarningMessage Message="@RefreshWarning" OnRefresh="ReloadAsync" />
     <dl class="details">
         <dt>Tender</dt>
         <dd><a href="/tenders/@_contract.TenderId">@_contract.TenderTitle</a></dd>
@@ -36,23 +39,23 @@ else
             @switch (_contract.Status)
             {
                 case ContractStatus.Draft:
-                    <button disabled="@ButtonsDisabled" @onclick="ApproveAsync">Approve contract</button>
+                    <button disabled="@DecisionsDisabled" @onclick="ApproveAsync">Approve contract</button>
                     break;
                 case ContractStatus.Approved:
-                    <button disabled="@ButtonsDisabled" @onclick="StartAsync">Start simulated signature</button>
+                    <button disabled="@DecisionsDisabled" @onclick="StartAsync">Start simulated signature</button>
                     break;
                 case ContractStatus.SignaturePending:
-                    <button disabled="@ButtonsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Completed)">Simulate success</button>
-                    <button class="secondary" disabled="@ButtonsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Failed)">Simulate failure</button>
-                    <button class="secondary" disabled="@ButtonsDisabled" @onclick="ResubmitAsync">Send request again</button>
+                    <button disabled="@DecisionsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Completed)">Simulate success</button>
+                    <button class="secondary" disabled="@DecisionsDisabled" @onclick="() => SimulateAsync(SignatureOutcome.Failed)">Simulate failure</button>
+                    <button class="secondary" disabled="@DecisionsDisabled" @onclick="ResubmitAsync">Send request again</button>
                     break;
                 case ContractStatus.Failed:
-                    <button disabled="@ButtonsDisabled" @onclick="StartAsync">Retry simulated signature</button>
+                    <button disabled="@DecisionsDisabled" @onclick="StartAsync">Retry simulated signature</button>
                     break;
             }
             @if (_contract.Status is ContractStatus.Signed or ContractStatus.Failed)
             {
-                <button class="secondary" disabled="@ButtonsDisabled" @onclick="ReplayAsync">Repeat last event</button>
+                <button class="secondary" disabled="@DecisionsDisabled" @onclick="ReplayAsync">Repeat last event</button>
             }
         </div>
     </AuthorizeView>
@@ -77,51 +80,68 @@ else
 
     [Parameter, EditorRequired] public Guid ContractId { get; set; }
 
+    protected override void OnInitialized() => Notifier.Changed += OnTenderChanged;
+
     protected override async Task OnParametersSetAsync()
     {
         if (ContractId == _loadedId)
             return;
         _loadedId = ContractId;
         _contract = null;
-        await LoadAsync(ReadAsync);
+        _message = null;
+        ActionError = null;
+        await ReloadAsync();
     }
 
-    private Task ApproveAsync() => ChangeAsync((actor, ct) => Contracts.ApproveAsync(actor, ContractId, ct));
-    private Task StartAsync() => ChangeAsync((actor, ct) => Contracts.StartSignatureAsync(actor, ContractId, ct));
+    private Task ReloadAsync() => LoadAsync(
+        async (actor, ct) => (
+            Contract: await Contracts.GetAsync(actor, ContractId, ct),
+            History: await Contracts.GetHistoryAsync(actor, ContractId, ct)),
+        data => (_contract, _history) = data);
 
-    private Task ResubmitAsync() => ChangeAsync(async (actor, ct) =>
-    {
-        await Contracts.ResubmitSignatureAsync(actor, ContractId, ct);
-        _message = "The same request was sent again. The status did not change.";
-    });
+    private Task ApproveAsync() =>
+        ChangeAndReloadAsync((actor, ct) => Contracts.ApproveAsync(actor, ContractId, ct));
+
+    private Task StartAsync() =>
+        ChangeAndReloadAsync((actor, ct) => Contracts.StartSignatureAsync(actor, ContractId, ct));
 
     private Task SimulateAsync(SignatureOutcome outcome) =>
-        ChangeAsync((actor, ct) => Contracts.SimulateResultAsync(actor, ContractId, outcome, ct));
+        ChangeAndReloadAsync((actor, ct) => Contracts.SimulateResultAsync(actor, ContractId, outcome, ct));
 
-    private Task ReplayAsync() => ChangeAsync(async (actor, ct) =>
+    private async Task ResubmitAsync()
     {
-        var result = await Contracts.ReplayLastEventAsync(actor, ContractId, ct);
-        _message = result == SignatureEventResult.Duplicate
-            ? "Duplicate event ignored. Status and history did not change."
-            : "Event applied.";
-    });
+        if (await ChangeAndReloadAsync((actor, ct) => Contracts.ResubmitSignatureAsync(actor, ContractId, ct)))
+            _message = "The same request was sent again. The status did not change.";
+    }
 
-    private Task<bool> ChangeAsync(Func<Actor, CancellationToken, Task> change)
+    private async Task ReplayAsync()
+    {
+        var result = SignatureEventResult.Applied;
+        if (await ChangeAndReloadAsync(async (actor, ct) =>
+                result = await Contracts.ReplayLastEventAsync(actor, ContractId, ct)))
+        {
+            _message = result == SignatureEventResult.Duplicate
+                ? "Duplicate event ignored. Status and history did not change."
+                : "Event applied.";
+        }
+    }
+
+    private Task<bool> ChangeAndReloadAsync(Func<Actor, CancellationToken, Task> change)
     {
         _message = null;
-        return RunAsync(async (actor, ct) =>
-        {
-            // Reload also after a failure: after a conflict the user must see the current state.
-            try { await change(actor, ct); }
-            finally { await ReadAsync(actor, ct); }
-        });
+        return ChangeAsync(change, ReloadAsync);
     }
 
-    private async Task ReadAsync(Actor actor, CancellationToken ct)
+    private void OnTenderChanged(Guid tenderId) => _ = InvokeAsync(async () =>
     {
-        _contract = await Contracts.GetAsync(actor, ContractId, ct);
-        _history = await Contracts.GetHistoryAsync(actor, ContractId, ct);
-    }
+        // Until the first load is done, the tender is unknown. Reload then, to be safe.
+        if (_contract is not null && _contract.TenderId != tenderId)
+            return;
+        await ReloadAsync();
+        StateHasChanged();
+    });
+
+    protected override void OnDispose() => Notifier.Changed -= OnTenderChanged;
 
     private static string StatusText(ContractStatus status) => status switch
     {

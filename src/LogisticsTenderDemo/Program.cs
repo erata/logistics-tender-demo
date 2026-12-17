@@ -26,7 +26,7 @@ builder.Services.AddDbContextFactory<AppDbContext>((services, options) =>
 {
     var connectionString = services.GetRequiredService<IConfiguration>().GetConnectionString("Default");
     if (string.IsNullOrWhiteSpace(connectionString))
-        throw new InvalidOperationException("ConnectionStrings:Default is missing. See README.md, Quick start.");
+        throw new InvalidOperationException("ConnectionStrings:Default is missing. See docs/deployment.md.");
     // Npgsql tries Kerberos encryption by default. The demo has no Kerberos, and the slim runtime image has no
     // Kerberos library, which would print a misleading error on every start.
     options.UseNpgsql(new NpgsqlConnectionStringBuilder(connectionString)
@@ -37,6 +37,7 @@ builder.Services.AddDbContextFactory<AppDbContext>((services, options) =>
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TenderChangeNotifier>();
+builder.Services.AddSingleton<WorkflowMetrics>();
 builder.Services.AddSingleton<ISignatureProvider, FakeSignatureProvider>();
 builder.Services.AddScoped<TenderService>();
 builder.Services.AddScoped<IOfferService, OfferService>();
@@ -46,7 +47,7 @@ var authOptions = builder.Services.AddOptions<DemoAuthOptions>().BindConfigurati
 if (!Commands.IsCommand(args))
 {
     authOptions.Validate(o => o.Password.Length >= DemoAuthOptions.MinPasswordLength,
-            $"DemoAuth:Password is missing or shorter than {DemoAuthOptions.MinPasswordLength} characters. See README.md.")
+            $"DemoAuth:Password is missing or shorter than {DemoAuthOptions.MinPasswordLength} characters. See docs/deployment.md.")
         .ValidateOnStart();
 }
 

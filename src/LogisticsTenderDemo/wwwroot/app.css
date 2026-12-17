@@ -27,11 +27,14 @@ button:disabled { opacity: .55; cursor: progress; }
 .form label { display: block; margin-top: .75rem; font-weight: 600; }
 .form input, .form select { width: 100%; }
 .form button { margin-top: 1rem; }
+.form fieldset { margin: 0; padding: 0; border: 0; }
 input, select { padding: .45rem; border: 1px solid #7b8a98; border-radius: .3rem; font: inherit; background: #fff; }
 input.invalid { border-color: #b00020; }
 .validation-message, .error { color: #b00020; }
-.error, .info { padding: .6rem .8rem; border-left: 4px solid currentColor; background: var(--surface); }
+.error, .info, .warning { padding: .6rem .8rem; border-left: 4px solid currentColor; background: var(--surface); }
 .info { color: #0a5c36; }
+.warning { color: #7a4a00; }
+.warning p { margin: 0 0 .5rem; }
 
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); }

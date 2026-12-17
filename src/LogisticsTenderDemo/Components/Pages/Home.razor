@@ -7,11 +7,11 @@
 @* Static SSR: this page has no events, so it needs no circuit. Streaming sends "Loading" first. *@
 <PageTitle>Dashboard - Logistics Tender Demo</PageTitle>
 <h1>Dashboard</h1>
-<ErrorMessage Message="@Error" />
+<ErrorMessage Message="@LoadError" />
 
 @if (_data is null)
 {
-    if (Error is null)
+    if (LoadError is null)
     {
         <p role="status">Loading dashboard…</p>
     }
@@ -55,5 +55,5 @@ else
     private DashboardDto? _data;
 
     protected override Task OnInitializedAsync() =>
-        LoadAsync(async (actor, ct) => _data = await Tenders.GetDashboardAsync(actor, ct));
+        LoadAsync(Tenders.GetDashboardAsync, data => _data = data);
 }

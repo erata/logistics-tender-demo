@@ -8,7 +8,6 @@ public partial class OfferList(IOfferService offerService, TenderChangeNotifier 
     private IReadOnlyList<OfferDto>? _offers;
     private OfferSort _sort = OfferSort.Price;
     private Guid _loadedTenderId;
-    private int _loadNumber;
 
     [Parameter, EditorRequired] public Guid TenderId { get; set; }
     [Parameter] public bool CanAward { get; set; }
@@ -29,28 +28,19 @@ public partial class OfferList(IOfferService offerService, TenderChangeNotifier 
         await ReloadAsync();
     }
 
-    private async Task ReloadAsync()
-    {
-        var loadNumber = ++_loadNumber;
-        await LoadAsync(async (actor, ct) =>
-        {
-            var offers = await offerService.ListAsync(actor, TenderId, _sort, ct);
-            if (loadNumber == _loadNumber) // Ignore a slow answer for an older request.
-                _offers = offers;
-        });
-    }
+    private Task ReloadAsync() => LoadAsync(
+        (actor, ct) => offerService.ListAsync(actor, TenderId, _sort, ct),
+        offers => _offers = offers);
 
-    // Called from another user's thread. InvokeAsync moves the work to this component's own context.
-    private void OnTenderChanged(Guid tenderId)
+    // Called from another user's thread. InvokeAsync moves the work to this component's own context, and
+    // StateHasChanged is needed because no Blazor event handler started it.
+    private void OnTenderChanged(Guid tenderId) => _ = InvokeAsync(async () =>
     {
         if (tenderId != TenderId)
             return;
-        _ = InvokeAsync(async () =>
-        {
-            await ReloadAsync();
-            StateHasChanged(); // Needed here: no Blazor event handler started this work.
-        });
-    }
+        await ReloadAsync();
+        StateHasChanged();
+    });
 
     protected override void OnDispose() => notifier.Changed -= OnTenderChanged;
 }

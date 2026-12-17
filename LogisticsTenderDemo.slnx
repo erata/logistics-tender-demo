@@ -4,6 +4,7 @@
     <Project Path="src/LogisticsTenderDemo/LogisticsTenderDemo.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/LogisticsTenderDemo.E2ETests/LogisticsTenderDemo.E2ETests.csproj" />
     <Project Path="tests/LogisticsTenderDemo.Tests/LogisticsTenderDemo.Tests.csproj" />
     <Project Path="tests/LogisticsTenderDemo.IntegrationTests/LogisticsTenderDemo.IntegrationTests.csproj" />
   </Folder>

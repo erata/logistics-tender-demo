@@ -1,0 +1,91 @@
+# Business workflows
+
+The rules that the application enforces and where they are. Everything is fictional.
+
+## Tender
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> Open: deadline in the future
+    Open --> Closed
+    Open --> Awarded: select winner
+    Closed --> Awarded: select winner
+    Awarded --> [*]
+```
+
+Code: [`Tender`](../src/LogisticsTenderDemo.Core/Tender.cs)
+
+### The submission deadline
+
+The deadline limits **offers**. It does not change the status of the tender.
+
+| Situation | Behavior |
+|---|---|
+| Open, before the deadline | Carriers see the form and can submit |
+| Open, deadline passed | Offers are rejected. Everyone sees a notice instead of the form. The status stays `Open`. |
+| The deadline passes while the form is open | The form stays until the next update of the page. A submission is rejected with the reason, and the refresh replaces the form with the notice. |
+| Buyer closes or awards before or after the deadline | Allowed. An early award is a decision of the buyer. |
+
+These points are decisions, not accidents:
+
+- **No automatic closing.** It would need a background job and an answer to the question who closed the tender. The rule "no offers after the deadline" does not depend on it.
+- **No timer in the page.** The check in the domain is the one that counts. A timer would only hide the form a little earlier.
+- **One rule, one clock.** `Tender.AcceptsOffers` is used by the domain and the page. Both use the server's `TimeProvider`. The clock of the browser plays no role.
+- **A tie goes against the offer.** At exactly the deadline, an offer is late.
+
+All times are stored, entered and shown in UTC, and the labels say so.
+
+## Offers
+
+- The price is greater than 0, at most 10,000,000 EUR and has at most two decimal places. Delivery takes 1 to 365 days.
+- The carrier name comes from the signed-in account, never from the form.
+- A carrier may submit several offers for one tender, for example a cheap and a fast one. The application therefore cannot treat a second offer as an accidental duplicate.
+- Offers cannot be changed or withdrawn.
+- Exactly one offer can win. A carrier sees only its own offers and learns that a tender was awarded, but not to whom.
+
+Code: [`Offer`](../src/LogisticsTenderDemo.Core/Offer.cs)
+
+## Contract and signature
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft: winning offer of an awarded tender
+    Draft --> Approved
+    Approved --> SignaturePending: attempt 1
+    SignaturePending --> Signed
+    SignaturePending --> Failed
+    Failed --> SignaturePending: retry with a new request ID
+    Signed --> [*]
+```
+
+- There is at most one contract per tender.
+- Each attempt has its own request ID. Sending the same request again keeps the ID and the idempotency key.
+- A result must match the current request. A late result for an older attempt is rejected.
+- `Signed` is final.
+
+| Signature event | Result |
+|---|---|
+| New event ID, current request | The state changes |
+| Known event ID, same content | Ignored as a duplicate |
+| Known event ID, different content | Conflict |
+| New event ID, old request | Rejected |
+
+Code: [`Contract`](../src/LogisticsTenderDemo.Core/Contract.cs), [`ContractService`](../src/LogisticsTenderDemo/Services/ContractService.cs)
+
+## Permissions
+
+| Action | Buyer | Carrier |
+|---|---|---|
+| See tenders | All | All except drafts |
+| Create, open, close, award | Yes | No |
+| See offers | All | Own |
+| Submit offers | No | For the own company |
+| See a contract and its history | All | Only for the own winning offer |
+| Change a contract | Yes | No |
+
+Services enforce this table for pages and API. Hidden buttons are only a convenience. An item that a user may not see is "not found", so its existence is not revealed.
+
+## Audit history
+
+Every change of a tender or contract status writes an entry with the old status, new status, actor and time, in the same transaction. Offers are not status changes and have their own timestamp. The seed data was not created by a user and has no audit entries.

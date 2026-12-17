@@ -51,6 +51,13 @@ public sealed class Tender
         _ => false
     };
 
+    /// <summary>
+    /// A passed deadline stops new offers but does not change the status: the buyer still decides when to
+    /// close or award. The UI uses the same rule to decide whether it shows the offer form.
+    /// </summary>
+    public static bool AcceptsOffers(TenderStatus status, DateTimeOffset deadlineUtc, DateTimeOffset nowUtc) =>
+        status == TenderStatus.Open && nowUtc < deadlineUtc;
+
     public void Open(DateTimeOffset nowUtc)
     {
         if (DeadlineUtc <= nowUtc)
@@ -64,7 +71,7 @@ public sealed class Tender
     {
         if (Status != TenderStatus.Open)
             throw new RuleViolationException($"Offers can only be submitted to an open tender. This tender is {Status}.");
-        if (DeadlineUtc <= nowUtc)
+        if (!AcceptsOffers(Status, DeadlineUtc, nowUtc))
             throw new RuleViolationException("The submission deadline has passed.");
 
         return Offer.Create(offerId, Id, carrierName, priceEur, deliveryDays, nowUtc);

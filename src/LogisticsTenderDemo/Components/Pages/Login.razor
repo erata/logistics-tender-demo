@@ -1,5 +1,6 @@
 @page "/login"
 @using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Http.HttpResults
 @using Microsoft.Extensions.Options
 @inject IOptions<DemoAuthOptions> Options
 @inject NavigationManager Navigation
@@ -40,12 +41,9 @@
             return;
         }
         await HttpContext.SignInAsync(user);
-        Navigation.NavigateTo(IsLocal(ReturnUrl) ? ReturnUrl! : "/");
+        // Blocks open redirects such as //example.org or /\example.org.
+        Navigation.NavigateTo(RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
     }
-
-    // Blocks open redirects such as //example.org or /\example.org.
-    private static bool IsLocal(string? url) =>
-        url is ['/', ..] && (url.Length == 1 || url[1] is not ('/' or '\\'));
 
     private sealed class LoginInput
     {

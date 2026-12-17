@@ -5,6 +5,7 @@ using LogisticsTenderDemo.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
@@ -20,7 +21,7 @@ public sealed class PostgresCollection : ICollectionFixture<PostgresApp>
 /// The real app on a throwaway PostgreSQL container with the same image as Compose and Kubernetes.
 /// Needs a local Docker engine. Testcontainers removes the container afterwards, also after a crash.
 /// </summary>
-public sealed class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
+public class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string Password = "test-only-password";
     public static readonly Actor Buyer = DemoAccounts.All[0];
@@ -51,6 +52,14 @@ public sealed class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
     }
+
+    /// <summary>Creates a service with the app's own dependencies, except for the ones given here.</summary>
+    public T Create<T>(params object[] overrides) => ActivatorUtilities.CreateInstance<T>(Services, overrides);
+
+    /// <summary>Contexts for the same database whose saves and commits the test can observe or delay.</summary>
+    public IDbContextFactory<AppDbContext> DbWith(IInterceptor interceptor) => new InterceptedDbFactory(
+        new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(_postgres.GetConnectionString()).AddInterceptors(interceptor).Options);
 
     /// <summary>Runs one operation in its own DI scope, like a separate user.</summary>
     public async Task<T> Async<TService, T>(Func<TService, Task<T>> use) where TService : notnull
@@ -88,5 +97,10 @@ public sealed class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
         await Async<ContractService>(s => s.ApproveAsync(Buyer, id, default));
         await Async<ContractService>(s => s.StartSignatureAsync(Buyer, id, default));
         return id;
+    }
+
+    private sealed class InterceptedDbFactory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>
+    {
+        public AppDbContext CreateDbContext() => new(options);
     }
 }

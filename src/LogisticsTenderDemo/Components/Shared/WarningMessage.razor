@@ -1,0 +1,12 @@
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="warning" role="status">
+        <p>@Message</p>
+        <button type="button" class="secondary" @onclick="OnRefresh">Refresh</button>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnRefresh { get; set; }
+}

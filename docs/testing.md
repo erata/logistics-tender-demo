@@ -1,0 +1,59 @@
+# Testing
+
+Each rule is tested at the cheapest level that can really prove it.
+
+| Level | Project | Proves | Needs |
+|---|---|---|---|
+| Domain | `LogisticsTenderDemo.Tests` | State machines, limits, deadline | Nothing |
+| Component (bUnit) | `LogisticsTenderDemo.Tests` | Validation, loading and error states, double clicks, late responses, disposal | Nothing |
+| Service and API | `LogisticsTenderDemo.IntegrationTests` | Queries, roles, data isolation, login, migrations, idempotency | Docker |
+| Page on real services (bUnit) | `LogisticsTenderDemo.IntegrationTests` | What the user sees when a write succeeds and the refresh fails, live updates | Docker |
+| Concurrency | `LogisticsTenderDemo.IntegrationTests` | The table in [concurrency.md](concurrency.md) | Docker |
+| Browser (Playwright) | `LogisticsTenderDemo.E2ETests` | One workflow with three users, circuits and cookies | Docker, Google Chrome |
+
+```bash
+dotnet test LogisticsTenderDemo.slnx
+```
+
+## Choices
+
+**Real PostgreSQL, no EF Core InMemory.** InMemory has no transactions, unique indexes, `xmin` or row locks. The most important tests would prove nothing. Testcontainers starts one throwaway container per test project, with the same image as Compose and Kubernetes.
+
+**Few interfaces for tests.** `IOfferService` exists because the component tests need answers in a chosen order. The page tests need no further interfaces: they use the real services and replace only the `IDbContextFactory`, which can then fail or wait.
+
+**One browser test.** It covers what the other levels cannot: the circuit, the login cookie, and updates between three browsers. Edge cases belong in the faster tests. It uses the installed Chrome and downloads nothing.
+
+## How the concurrency tests work
+
+A test that starts two tasks and hopes for a collision can pass for the wrong reason. Two tools avoid this:
+
+- **`BeforeSave`**, an EF Core interceptor, stops an operation after it has read its data and before it writes. With `AllArrived(2)`, both operations have seen the same state before either continues.
+- **`WaitForBlockedSessionsAsync`** asks PostgreSQL through `pg_blocking_pids` whether another session really waits for a lock. The first operation continues only then.
+
+Timeouts limit how long a broken test can hang. They never decide whether a test passes.
+
+Each test also checks the stored result: winner, status and audit history.
+
+## Do the tests protect anything?
+
+To find out, the protection was removed from the production code, one piece at a time. Each change made at least one test fail:
+
+| Removed or changed | Failing test |
+|---|---|
+| `FOR SHARE` when submitting | `Closing_waits_for_a_running_submission` |
+| `FOR SHARE` replaced by `FOR UPDATE` | `Submissions_do_not_block_each_other` |
+| `FOR UPDATE` for events | `Duplicates_that_arrive_while_the_first_event_is_processed_are_ignored` |
+| Handling of stale updates | Four tests, among them the award of the same offer |
+| Winner index as an expected constraint | The award of different offers |
+| Log and notification before the commit | `Failed_commit_leaves_no_trace_in_data_or_log` |
+| Check for outdated loads | Three component and page tests |
+
+This was done once by hand and is not part of CI.
+
+## Screenshots
+
+The browser test writes the pictures of the README when `SCREENSHOT_DIR` is set to an absolute path:
+
+```bash
+SCREENSHOT_DIR="$PWD/docs/images" dotnet test tests/LogisticsTenderDemo.E2ETests
+```

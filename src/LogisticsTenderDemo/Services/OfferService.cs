@@ -16,6 +16,7 @@ public sealed class OfferService(
     IDbContextFactory<AppDbContext> dbFactory,
     TimeProvider clock,
     TenderChangeNotifier notifier,
+    WorkflowMetrics metrics,
     ILogger<OfferService> logger) : IOfferService
 {
     public async Task<IReadOnlyList<OfferDto>> ListAsync(
@@ -57,6 +58,7 @@ public sealed class OfferService(
         await transaction.CommitAsync(ct);
 
         logger.LogInformation("Offer {OfferId} submitted for tender {TenderId}", offer.Id, tenderId);
+        metrics.OffersSubmitted.Add(1);
         notifier.Publish(tenderId);
         return offer.Id;
     }
@@ -70,15 +72,27 @@ public sealed class OfferService(
         var tender = await db.Tenders.SingleAsync(t => t.Id == offer.TenderId, ct);
 
         var from = tender.Status;
-        tender.Award(offer);
-        db.Add(new AuditEntry(
-            nameof(Tender), tender.Id, from.ToString(), tender.Status.ToString(), actor.UserName, clock.GetUtcNow()));
+        try
+        {
+            tender.Award(offer);
+            db.Add(new AuditEntry(
+                nameof(Tender), tender.Id, from.ToString(), tender.Status.ToString(), actor.UserName, clock.GetUtcNow()));
 
-        // One SaveChanges is one transaction: tender status, winner flag and audit row succeed or fail together.
-        // Two buyers at once: for different offers the partial unique index refuses a second winner, and for the
-        // same offer the xmin check on the tender finds no row to update. Both end as a ConflictException.
-        await db.SaveOrConflictAsync("Another offer was awarded at the same time. Reload to see the winner.", ct);
+            // One SaveChanges is one transaction: tender status, winner flag and audit row succeed or fail together.
+            // If two buyers read the same state, the xmin check on the tender or the partial unique index on the
+            // winner stops the second one. The tender may also have been closed, so the message names no winner.
+            await db.SaveOrConflictAsync(
+                "This tender was changed at the same time. Check its current status before you try again.",
+                ct, AppDbContext.OneWinnerPerTender);
+        }
+        catch (ConflictException)
+        {
+            metrics.AwardConflicts.Add(1);
+            throw;
+        }
+
         logger.LogInformation("Tender {TenderId} awarded to offer {OfferId}", tender.Id, offerId);
+        metrics.TendersAwarded.Add(1);
         notifier.Publish(tender.Id);
     }
 }
