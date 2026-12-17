@@ -4,7 +4,7 @@ For the owner, before the repository or a new version becomes public.
 
 ## Secrets and privacy
 
-- [ ] `git status --ignored` shows `.env` as ignored, and `git ls-files` does not list it.
+- [ ] `git status --ignored` shows `.env` and `.env.keycloak` as ignored, and `git ls-files` lists neither.
 - [ ] Review the branches and tags that will be visible. Push only the intended refs and avoid `git push --mirror`.
 - [ ] Search the files **and the whole history** for secrets, for example with a local run of `gitleaks git`. Report findings without printing the values. Do not rewrite history without the owner's approval.
 - [ ] No real companies, people, internal URLs, machine names or absolute personal paths in files, commit messages and screenshots.

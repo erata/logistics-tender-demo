@@ -30,6 +30,7 @@ Taken by the browser test from the running application.
 |---|---|
 | Application | .NET 10, ASP.NET Core, Blazor (Interactive Server and static SSR), Minimal API with OpenAPI |
 | Data | EF Core 10, PostgreSQL 17 |
+| Sign-in | Cookie login with demo accounts, or optionally OpenID Connect with Keycloak |
 | Tests | xUnit, bUnit, Testcontainers, Playwright |
 | Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, GitHub Actions (CI only, no deployment) |
 
@@ -56,6 +57,8 @@ The first command creates `.env` with random local passwords. Then open <http://
 
 ## Demo accounts
 
+The default mode uses local cookie login. For a real OpenID Connect authorization code flow with PKCE and individual credentials, follow the [optional Keycloak Compose guide](docs/keycloak.md). Both modes enforce the same buyer and carrier permissions.
+
 | Account | Role |
 |---|---|
 | `buyer` | Creates tenders, awards offers, manages contracts |
@@ -64,6 +67,8 @@ The first command creates `.env` with random local passwords. Then open <http://
 All accounts share the password `DEMO_PASSWORD` from your `.env`. Use a second browser profile to see two users at the same time. The seed data has one open tender with two offers and one draft.
 
 ## Try the read-only API
+
+The Blazor pages call C# services directly on the server. These HTTP endpoints expose two of the same queries as JSON for manual exploration, smoke checks and integration tests. See [who calls what](docs/architecture.md#who-calls-the-api) and [how access is enforced](docs/architecture.md#authentication-and-access-control).
 
 Sign in as `buyer`, then open [the tender list as JSON](http://localhost:8080/api/tenders) in the same browser profile. Use your configured port if you changed `WEB_PORT`. Copy the open tender's ID into the offers URL.
 
@@ -135,16 +140,16 @@ Besides Compose, the application runs natively with the .NET SDK, on Rancher Des
 
 ## Known limitations
 
-- Local use only: HTTP, fixed demo accounts with one shared password, no lockout. This is not production-grade security.
+- Local use only. Both modes use HTTP and fixed accounts. The default login shares one password. The optional Keycloak realm runs in development mode. This is not production-grade security.
 - One web replica. [Scaling out](docs/architecture.md#scaling-out) needs session affinity and a distributed change notification.
 - If the connection breaks exactly during a commit, the result is unknown to the application. The UI says so and reloads, but offer submissions have no idempotency key. See [docs/concurrency.md](docs/concurrency.md#what-is-not-covered).
-- Signatures are simulated and have no legal effect.
+- Signatures are simulated and have no legal effect. The database holds [workflow history](docs/business-workflows.md#document-archiving), with no signed file or external archive.
 - Lists have no paging.
 
 ## Further documentation
 
 - [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
-- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md)
+- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [Keycloak login](docs/keycloak.md)
 - [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular
 
 ## License

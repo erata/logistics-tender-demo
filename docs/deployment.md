@@ -17,7 +17,7 @@ All paths except Kubernetes need `.env` with random local passwords. The script 
 bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
 ```
 
-**Accounts.** `buyer`, `carrier-alpha` and `carrier-beta` share one password: `DEMO_PASSWORD` in `.env`, or the output of the `password` command on Kubernetes. Seeding is safe to repeat and is off by default in `appsettings.json`.
+**Accounts.** `buyer`, `carrier-alpha` and `carrier-beta` share one password: `DEMO_PASSWORD` in `.env`, or the output of the `password` command on Kubernetes. For individual passwords and OpenID Connect, use the [Keycloak profile](keycloak.md) with Compose. Seeding is safe to repeat and is off by default in `appsettings.json`.
 
 ## Docker Compose
 

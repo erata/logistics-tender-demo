@@ -1,0 +1,23 @@
+# Add to compose.yaml. Sharing the web network namespace keeps the issuer URL
+# identical in the browser and in the server's discovery/token requests.
+services:
+  web:
+    ports:
+      - "127.0.0.1:8180:8180"
+    environment:
+      Authentication__Mode: OpenIdConnect
+      Authentication__ClientSecret: ${KC_CLIENT_SECRET:?Generate .env.keycloak first}
+      Demo__SmokeEnabled: "false"
+      DemoAuth__Password: ""
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    network_mode: service:web
+    command: ["start-dev", "--http-port=8180", "--hostname=http://localhost:8180", "--import-realm"]
+    environment:
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET:?Generate .env.keycloak first}
+      BUYER_PASSWORD: ${BUYER_PASSWORD:?Generate .env.keycloak first}
+      ALPHA_PASSWORD: ${ALPHA_PASSWORD:?Generate .env.keycloak first}
+      BETA_PASSWORD: ${BETA_PASSWORD:?Generate .env.keycloak first}
+      WEB_PORT: ${WEB_PORT:-8080}
+    volumes:
+      - ./deploy/keycloak/logistics-realm.json:/opt/keycloak/data/import/logistics-realm.json:ro

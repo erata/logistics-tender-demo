@@ -1,0 +1,57 @@
+{
+  "realm": "logistics",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "editUsernameAllowed": false,
+  "clients": [
+    {
+      "clientId": "logistics-web",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "fullScopeAllowed": false,
+      "secret": "${KC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:${WEB_PORT}/signin-oidc"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:${WEB_PORT}/signout-callback-oidc"
+      }
+    }
+  ],
+  "users": [
+    {
+      "id": "97ff1e37-e383-4262-81cb-d51cb44c06c1",
+      "username": "buyer",
+      "enabled": true,
+      "firstName": "Demo",
+      "lastName": "buyer",
+      "email": "buyer@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${BUYER_PASSWORD}", "temporary": false }]
+    },
+    {
+      "id": "97ff1e37-e383-4262-81cb-d51cb44c06c2",
+      "username": "carrier-alpha",
+      "enabled": true,
+      "firstName": "Demo",
+      "lastName": "carrier-alpha",
+      "email": "carrier-alpha@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${ALPHA_PASSWORD}", "temporary": false }]
+    },
+    {
+      "id": "97ff1e37-e383-4262-81cb-d51cb44c06c3",
+      "username": "carrier-beta",
+      "enabled": true,
+      "firstName": "Demo",
+      "lastName": "carrier-beta",
+      "email": "carrier-beta@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${BETA_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

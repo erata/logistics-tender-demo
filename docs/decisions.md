@@ -50,6 +50,8 @@ Short records: context, decision, consequence. The scope is a local case study w
 
 ## ADR-7: Cookie login with fixed demo accounts
 
+The original decision below still applies to the default mode. The [optional Keycloak profile](keycloak.md) moves credential validation to an external process without changing the application services. The host selects exactly one login path at startup. Separate cookie schemes keep a demo session from granting access in OIDC mode.
+
 **Decision.** Three accounts (one buyer, two carriers) share one password that is generated locally. Services check role and ownership on the server. The carrier name comes from the cookie, never from the form.
 **Why not ASP.NET Core Identity.** Registration, password reset and user tables would add many files that have nothing to do with the workflow.
 **Consequence.** Local use only. There is no lockout, no password change and no HTTPS. Data Protection keys are stored unencrypted in the same database, so logins survive restarts; a real system would encrypt them.

@@ -1,6 +1,6 @@
 # Testing
 
-Run tests from the repository root with the SDK specified in [global.json](../global.json). The last recorded local run passed 54 domain and component tests, 44 integration tests and one browser test. See [verification](verification.md) for the environment and limits of that run.
+Run tests from the repository root with the SDK specified in [global.json](../global.json). The default suite includes 61 domain, authentication and component tests, 44 integration tests and one browser workflow. A second browser test requires the [Keycloak stack](keycloak.md#verify-and-stop). See [verification](verification.md) for recorded results.
 
 | Level | Project | Proves | Needs |
 |---|---|---|---|
@@ -10,6 +10,7 @@ Run tests from the repository root with the SDK specified in [global.json](../gl
 | Page on real services (bUnit) | `LogisticsTenderDemo.IntegrationTests` | What the user sees when a write succeeds and the refresh fails, live updates | Docker |
 | Concurrency | `LogisticsTenderDemo.IntegrationTests` | The table in [concurrency.md](concurrency.md) | Docker |
 | Browser (Playwright) | `LogisticsTenderDemo.E2ETests` | One workflow with three users, circuits and cookies | Docker, Google Chrome |
+| Keycloak (opt-in) | `LogisticsTenderDemo.E2ETests` | Three successive sign-ins, carrier isolation and logout | Seeded Keycloak Compose stack, Google Chrome, `KEYCLOAK_TEST_DIR` |
 
 ```bash
 dotnet test LogisticsTenderDemo.slnx
@@ -21,7 +22,7 @@ dotnet test LogisticsTenderDemo.slnx
 
 **Few interfaces for tests.** `IOfferService` exists because the component tests need answers in a chosen order. The page tests need no further interfaces: they use the real services and replace only the `IDbContextFactory`, which can then fail or wait.
 
-**One browser test.** Playwright launches the installed Google Chrome and creates three isolated browser contexts, one for the buyer and one for each carrier. Each has its own login cookie and Blazor circuit. The test checks that changes appear across sessions.
+**Browser sessions.** The default workflow uses three isolated Chrome contexts to observe changes across sessions. The Keycloak test deliberately reuses one context so an unexpected automatic sign-in after logout would break the next account switch. CI skips this extra test unless explicitly configured.
 
 ## Continuous integration
 

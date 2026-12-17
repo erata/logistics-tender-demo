@@ -1,5 +1,13 @@
 # Verification
 
+## Optional Keycloak profile, 2026-12-17
+
+The local working tree passed locked restore, Release build (zero warnings), formatting and the NuGet audit. A separate Compose project ran Keycloak 26.8.3, the web host and a seeded PostgreSQL database. With `KEYCLOAK_TEST_DIR` enabled, `dotnet test -c Release --no-build` passed **107 tests** (61 unit/component, 44 integration, 2 Chrome workflows), with zero skips.
+
+The Keycloak workflow exercised all three users and logout. Recreating only the disposable realm during testing caused one rejected sign-in with `IDX10503`. The next full run passed after the signing keys refreshed. See [recovery steps](keycloak.md#sign-in-fails-after-recreating-only-keycloak). The GitHub workflow does not start Keycloak.
+
+## Previous baseline
+
 The local results below were recorded on Windows 11 on 2026-12-17 before the review changes were committed as `e837c55`. [PR #1](https://github.com/erata/logistics-tender-demo/pull/1) merged those changes into `main` at `128fd3b`. Both commits have the same file tree. The local results do not establish the outcome of GitHub-hosted CI.
 
 "Earlier version" refers to checks on `9b86275` that were not repeated for the review changes.

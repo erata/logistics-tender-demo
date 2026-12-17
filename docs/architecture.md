@@ -20,7 +20,7 @@ src/
       Shared/                          Forms, lists, cards and status messages
       AppComponent.cs                  Shared read, write and cancellation behavior
     Api/                               Read-only HTTP endpoints and error responses
-    Auth/                              Demo accounts and conversion from claims to Actor
+    Auth/                              Demo accounts, optional Keycloak login, conversion from claims to Actor
     Services/                          Use cases, DTOs, provider adapter and notifications
     Data/
       Migrations/                      EF Core schema history and model snapshot
@@ -36,6 +36,7 @@ tests/
   LogisticsTenderDemo.E2ETests/        Playwright workflow in Chrome
 scripts/                               Local setup, deployment and smoke checks
 deploy/k8s/base/                       Infrastructure, migration job and web manifests
+deploy/keycloak/                       Realm import for the optional Keycloak login
 .github/workflows/                     CI checks
 docs/                                  Decisions, workflows and verification evidence
 ```
@@ -89,6 +90,30 @@ flowchart LR
 | `Operations/` | `migrate`, `healthcheck` and `smoke` commands, readiness check | Duplicate the business workflow's rules |
 
 Rules exist at three levels, each for a different reason. Form attributes give quick feedback, the domain decides, and database constraints protect against races and direct SQL.
+
+## Who calls the API
+
+In this project, **Minimal API** means ASP.NET Core maps HTTP routes to handlers using `MapGroup` and `MapGet`. **Application services** are C# classes in the same process. They implement operations such as listing offers, awarding a tender and approving a contract. [Program.cs](../src/LogisticsTenderDemo/Program.cs) registers them with dependency injection.
+
+| Caller | Path to the application service | Result |
+|---|---|---|
+| [Blazor offer list](../src/LogisticsTenderDemo/Components/Shared/OfferList.razor.cs) | A sort event travels over the Blazor circuit. The server component calls `IOfferService.ListAsync` directly. | Updated offer cards |
+| [HTTP client](../src/LogisticsTenderDemo/LogisticsTenderDemo.http) or a signed-in browser | [TenderApi](../src/LogisticsTenderDemo/Api/TenderApi.cs) maps `GET /api/tenders/{id}/offers` to the same `IOfferService.ListAsync`. | JSON |
+| [Tender details page](../src/LogisticsTenderDemo/Components/Pages/TenderDetails.razor) | The buyer clicks the award button. The component calls `IOfferService.AwardAsync`. | A persisted decision and refreshed page |
+
+The other GET route, `/api/tenders`, calls `TenderService.ListAsync`. Neither route accepts writes. [SmokeCheck](../src/LogisticsTenderDemo/Operations/SmokeCheck.cs) exercises HTTP access against the running app. [AccessTests](../tests/LogisticsTenderDemo.IntegrationTests/AccessTests.cs) verifies anonymous responses, hidden drafts and carrier isolation. No external partner application is connected.
+
+To see the distinction, open the browser's Network panel and filter for `/api/tenders`. Sort the offers in Blazor, then open the [JSON endpoint](../README.md#try-the-read-only-api) in that browser session. Only the second action should produce a matching GET request.
+
+## Authentication and access control
+
+The steps below describe the default `Demo` mode. In [OpenIdConnect mode](keycloak.md), Keycloak handles credentials. The app maps validated subjects to the same three actors and issues a separate application cookie. Both modes share the service authorization and data filters in step 3.
+
+1. **Sign in.** [Login.razor](../src/LogisticsTenderDemo/Components/Pages/Login.razor) posts a static form. [DemoAccounts](../src/LogisticsTenderDemo/Auth/DemoAccounts.cs) checks a fixed account name and the shared configured password. It creates claims for name, role and, for carriers, company. The server issues the authentication cookie and accepts only local return URLs.
+2. **Carry the identity.** ASP.NET Core Data Protection protects the authentication ticket. The key ring is stored in PostgreSQL. [Cookie settings](../src/LogisticsTenderDemo/Program.cs) specify `logistics-demo-auth`, `HttpOnly`, `SameSite=Strict`, `SecurePolicy=SameAsRequest` and an eight-hour ticket lifetime. Login and logout use antiforgery validation.
+3. **Authorize the operation.** HTTP routes require authentication. The API converts the request principal to an `Actor`. Blazor uses the circuit's authentication state. Both paths use service-level role checks and [visibility filters](../src/LogisticsTenderDemo/Data/DbContextExtensions.cs). Changing a form field cannot select a different carrier.
+
+**Local trust boundary.** Anyone with the shared password can sign in as any demo account, including the buyer. This setup demonstrates authorization after sign-in. It cannot establish independent user identities. Local HTTP does not provide transport encryption. See [production considerations](#before-production).
 
 ## The main choices
 
@@ -186,7 +211,7 @@ Data Protection keys are already in the database, so every replica could read th
 
 This is a local case study. A production system would need at least:
 
-- HTTPS, secure cookies, a real identity provider with lockout, and encrypted Data Protection keys
+- HTTPS, secure cookies, a hardened identity provider with lockout, and encrypted Data Protection keys
 - Managed secrets, database backups with a tested restore, and a database user without schema permissions for the web app
 - An outbox, limited retries, signed webhooks and reconciliation for a real signature provider, plus a legal review
 - Exported logs, metrics and traces with alerts

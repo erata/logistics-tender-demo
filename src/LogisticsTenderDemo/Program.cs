@@ -10,6 +10,7 @@ using LogisticsTenderDemo.Services;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
@@ -43,8 +44,10 @@ builder.Services.AddScoped<TenderService>();
 builder.Services.AddScoped<IOfferService, OfferService>();
 builder.Services.AddScoped<ContractService>();
 
+var login = LoginMode.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(login);
 var authOptions = builder.Services.AddOptions<DemoAuthOptions>().BindConfiguration("DemoAuth");
-if (!Commands.IsCommand(args))
+if (!login.UseKeycloak && !Commands.IsCommand(args))
 {
     authOptions.Validate(o => o.Password.Length >= DemoAuthOptions.MinPasswordLength,
             $"DemoAuth:Password is missing or shorter than {DemoAuthOptions.MinPasswordLength} characters. See docs/deployment.md.")
@@ -55,18 +58,22 @@ builder.Services.AddDataProtection()
     .SetApplicationName("logistics-tender-demo")
     .PersistKeysToDbContext<AppDbContext>();
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
+// Separate schemes also isolate the protected tickets when switching login modes.
+var cookieScheme = login.UseKeycloak ? "KeycloakSession" : CookieAuthenticationDefaults.AuthenticationScheme;
+var authentication = builder.Services.AddAuthentication(cookieScheme)
+    .AddCookie(cookieScheme, options =>
     {
         options.LoginPath = "/login";
         options.AccessDeniedPath = "/login";
-        options.Cookie.Name = "logistics-demo-auth";
+        options.Cookie.Name = login.UseKeycloak ? "logistics-keycloak-auth" : "logistics-demo-auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
         // Local HTTP only. Behind HTTPS this must be CookieSecurePolicy.Always.
         options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
     });
+if (login.UseKeycloak && !Commands.IsCommand(args))
+    authentication.AddKeycloakLogin(builder.Configuration, cookieScheme);
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
@@ -108,11 +115,24 @@ if (app.Environment.IsDevelopment())
 
 app.MapTenderApi();
 
+if (login.UseKeycloak)
+{
+    app.MapGet("/auth/keycloak", (string? returnUrl) =>
+        Results.Challenge(new AuthenticationProperties
+        {
+            RedirectUri = Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(returnUrl)
+                ? returnUrl : "/"
+        }, [OpenIdConnectDefaults.AuthenticationScheme])).ExcludeFromDescription();
+}
+
 app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(context))
         return Results.BadRequest();
     await context.SignOutAsync();
+    if (login.UseKeycloak)
+        return Results.SignOut(new AuthenticationProperties { RedirectUri = "/login" },
+            [OpenIdConnectDefaults.AuthenticationScheme]);
     return Results.LocalRedirect("/login");
 }).ExcludeFromDescription();
 

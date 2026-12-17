@@ -89,6 +89,12 @@ Code: [`Contract`](../src/LogisticsTenderDemo.Core/Contract.cs), [`ContractServi
 
 Services enforce this table for pages and API. Hidden buttons are only a convenience. An item that a user may not see is "not found", so its existence is not revealed.
 
+## Document archiving
+
+In this demo, `Signed` means the simulated provider reported success. [Contract](../src/LogisticsTenderDemo.Core/Contract.cs) records the tender, winning offer, status and signature request information. The audit history answers who changed a status and when. There is no signed PDF, archive identifier, document retrieval endpoint or retention workflow.
+
+If an archive integration becomes necessary, first define what document the provider returns and how to identify its version. Track archival delivery separately from signature status. A failed upload should allow retrying the same document without asking anyone to sign again. This is a possible extension only.
+
 ## Audit history
 
 Every change of a tender or contract status writes an entry with the old status, new status, actor and time, in the same transaction. Offers are not status changes and have their own timestamp. The seed data was not created by a user and has no audit entries.

@@ -4,25 +4,37 @@
 @using Microsoft.Extensions.Options
 @inject IOptions<DemoAuthOptions> Options
 @inject NavigationManager Navigation
+@inject LoginMode LoginSettings
 
 @* Static SSR on purpose: a cookie can only be set on an HTTP response, and a circuit has none. *@
 <PageTitle>Sign in - Logistics Tender Demo</PageTitle>
 <h1>Sign in</h1>
-<p>Local demo accounts. The password is in your local <code>.env</code> file (DEMO_PASSWORD).</p>
+@if (LoginSettings.UseKeycloak)
+{
+    @if (Failed)
+    {
+        <p role="alert">Keycloak sign-in failed. Check that the local realm is running and your account has access.</p>
+    }
+    <a class="button" href="@KeycloakUrl" data-enhance-nav="false">Sign in with Keycloak</a>
+}
+else
+{
+    <p>Local demo accounts. The password is in your local <code>.env</code> file (DEMO_PASSWORD).</p>
 
-<EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="form">
-    <ErrorMessage Message="@_error" />
-    <label for="user">Account</label>
-    <InputSelect id="user" @bind-Value="Input!.UserName">
-        @foreach (var account in DemoAccounts.All)
-        {
-            <option value="@account.UserName">@account.UserName (@account.Role)</option>
-        }
-    </InputSelect>
-    <label for="password">Password</label>
-    <InputText id="password" type="password" autocomplete="current-password" required @bind-Value="Input!.Password" />
-    <button type="submit">Sign in</button>
-</EditForm>
+    <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="form">
+        <ErrorMessage Message="@_error" />
+        <label for="user">Account</label>
+        <InputSelect id="user" @bind-Value="Input!.UserName">
+            @foreach (var account in DemoAccounts.All)
+            {
+                <option value="@account.UserName">@account.UserName (@account.Role)</option>
+            }
+        </InputSelect>
+        <label for="password">Password</label>
+        <InputText id="password" type="password" autocomplete="current-password" required @bind-Value="Input!.Password" />
+        <button type="submit">Sign in</button>
+    </EditForm>
+}
 
 @code {
     private string? _error;
@@ -30,12 +42,15 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
     [SupplyParameterFromForm] private LoginInput? Input { get; set; }
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private bool Failed { get; set; }
+    private string KeycloakUrl => "/auth/keycloak?returnUrl=" + Uri.EscapeDataString(ReturnUrl ?? "/");
 
     protected override void OnInitialized() => Input ??= new LoginInput();
 
     private async Task SignInAsync()
     {
-        if (DemoAccounts.SignIn(Input!.UserName, Input.Password, Options.Value) is not { } user)
+        if (LoginSettings.UseKeycloak ||
+            DemoAccounts.SignIn(Input!.UserName, Input.Password, Options.Value) is not { } user)
         {
             _error = "The account or password is wrong.";
             return;
