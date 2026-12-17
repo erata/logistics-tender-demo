@@ -42,7 +42,10 @@ All times are stored, entered and shown in UTC, and the labels say so.
 - The carrier name comes from the signed-in account, never from the form.
 - A carrier may submit several offers for one tender, for example a cheap and a fast one. The application therefore cannot treat a second offer as an accidental duplicate.
 - Offers cannot be changed or withdrawn.
-- Exactly one offer can win. A carrier sees only its own offers and learns that a tender was awarded, but not to whom.
+- At most one offer can win. Sorting never selects a winner automatically. The buyer can award any submitted offer while the tender is open or closed.
+- A carrier sees its own offers and can tell whether one won. Other carriers cannot see the winner's identity or price.
+
+For example, one carrier offers delivery in four days for EUR 1,480 and another in two days for EUR 1,725.50. Sorting by delivery time puts the faster offer first. The buyer can still choose the cheaper offer. The demo has no negotiation rounds or counteroffers.
 
 Code: [`Offer`](../src/LogisticsTenderDemo.Core/Offer.cs)
 
@@ -80,8 +83,8 @@ Code: [`Contract`](../src/LogisticsTenderDemo.Core/Contract.cs), [`ContractServi
 | See tenders | All | All except drafts |
 | Create, open, close, award | Yes | No |
 | See offers | All | Own |
-| Submit offers | No | For the own company |
-| See a contract and its history | All | Only for the own winning offer |
+| Submit offers | No | For their own company |
+| See a contract and its history | All | Only for their own winning offer |
 | Change a contract | Yes | No |
 
 Services enforce this table for pages and API. Hidden buttons are only a convenience. An item that a user may not see is "not found", so its existence is not revealed.

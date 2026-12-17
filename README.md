@@ -9,12 +9,12 @@ This is an independent fictional application designed for local use. All busines
 ## Business workflow
 
 1. A buyer creates a transport tender and opens it for offers.
-2. Carriers submit offers until the deadline. Each carrier sees only its own.
+2. Carriers can submit offers while the tender is open and before the UTC deadline. Each carrier sees only its own offers.
 3. The buyer compares offers by price or delivery time and awards exactly one.
 4. The buyer turns the winning offer into a contract, approves it and starts a simulated signature.
 5. The provider reports success or failure. A failed signature can be retried, and a repeated event changes nothing.
 
-Open pages update without a reload when another user changes the tender or its contract. All rules are in [docs/business-workflows.md](docs/business-workflows.md).
+Tender and contract detail pages refresh automatically when another user changes the same tender or contract. Reload the dashboard and tender list to see changes. See [business rules and permissions](docs/business-workflows.md).
 
 ## Screenshots
 
@@ -43,7 +43,7 @@ Taken by the browser test from the running application.
 
 ## Quick start
 
-You need Docker with Compose v2. Bash also means Git Bash on Windows.
+Run these commands from the repository root with Docker and the Compose v2 CLI. On Windows, use Git Bash or the PowerShell alternative in the comment.
 
 ```bash
 bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
@@ -62,6 +62,18 @@ The first command creates `.env` with random local passwords. Then open <http://
 | `carrier-alpha`, `carrier-beta` | Submit offers, each for its own fictional company |
 
 All accounts share the password `DEMO_PASSWORD` from your `.env`. Use a second browser profile to see two users at the same time. The seed data has one open tender with two offers and one draft.
+
+## Try the read-only API
+
+Sign in as `buyer`, then open [the tender list as JSON](http://localhost:8080/api/tenders) in the same browser profile. Use your configured port if you changed `WEB_PORT`. Copy the open tender's ID into the offers URL.
+
+| Request | Result |
+|---|---|
+| `GET /api/tenders` | Visible tenders with offer counts for the signed-in user |
+| `GET /api/tenders/{id}/offers` | Offers ordered by price, then delivery time |
+| `GET /api/tenders/{id}/offers?sort=DeliveryTime` | Offers ordered by delivery time, then price |
+
+Try the same URL as a carrier to see how the results differ. Both endpoints require the login cookie. Anonymous requests return `401`, and a tender hidden from the caller returns `404` on the offers endpoint. The OpenAPI document at `/openapi/v1.json` is available only in Development.
 
 ## Architecture
 
@@ -95,6 +107,8 @@ flowchart LR
 The full records with alternatives: [docs/decisions.md](docs/decisions.md).
 
 ## Testing
+
+Use the .NET SDK specified in [global.json](global.json). Run the first command for a quick check without containers.
 
 ```bash
 dotnet test tests/LogisticsTenderDemo.Tests               # domain and components, no Docker

@@ -1,8 +1,8 @@
 # Verification
 
-What was actually run, and where. Last update: 2026-12-17, on one Windows 11 machine, on the working tree after the first commit. Update this file when you test again.
+The local results below were recorded on Windows 11 on 2026-12-17 before the review changes were committed as `e837c55`. [PR #1](https://github.com/erata/logistics-tender-demo/pull/1) merged those changes into `main` at `128fd3b`. Both commits have the same file tree. The local results do not establish the outcome of GitHub-hosted CI.
 
-Status values: **Passed**, **Failed**, **Blocked** (by the environment) and **Not executed**. "Earlier version" means that the check passed with the first commit and was not repeated.
+"Earlier version" refers to checks on `9b86275` that were not repeated for the review changes. "Unverified" means no result was available to the reviewer.
 
 ## Status
 
@@ -18,9 +18,12 @@ Status values: **Passed**, **Failed**, **Blocked** (by the environment) and **No
 | Minikube | Earlier version | Deploy, smoke, reset. No browser test. |
 | Rancher Desktop, containerd (nerdctl) | Not executed | Only the check that refuses the wrong engine was tested |
 | Linux and macOS hosts | Not executed | The Bash scripts ran only in Git Bash on Windows |
-| GitHub Actions | Not executed | The updated workflow has not been pushed. Its commands were run locally, except `docker compose` on Linux. |
+| GitHub Actions | Unverified | The workflow is on `main`. See [CI runs](https://github.com/erata/logistics-tender-demo/actions/workflows/ci.yml) for the result of each push or pull request. |
 
-Nothing failed in the final run. Nothing was blocked.
+## Post-merge checks
+
+- Gitleaks 8.30.1 scanned the history reachable from `origin/main` at `128fd3b` with `gitleaks git --redact --log-opts=origin/main .` and reported no leaks. Commit author email addresses are a separate privacy check.
+- `dotnet list LogisticsTenderDemo.slnx package --vulnerable --include-transitive --no-restore` reported no known vulnerabilities across all five projects. This check covers NuGet dependencies only.
 
 Versions: .NET SDK 10.0.405, ASP.NET Core 10.0.16, EF Core 10.0.16, Npgsql provider 10.0.4, PostgreSQL 17.12, Docker Engine 29.5.3, Playwright 1.66.0.
 
@@ -34,7 +37,7 @@ Versions: .NET SDK 10.0.405, ASP.NET Core 10.0.16, EF Core 10.0.16, Npgsql provi
 | `dotnet test tests/LogisticsTenderDemo.Tests` | 54 passed |
 | `dotnet test tests/LogisticsTenderDemo.IntegrationTests` | 44 passed, on real PostgreSQL |
 | `dotnet test tests/LogisticsTenderDemo.E2ETests` | 1 passed, with Google Chrome |
-| `dotnet ef migrations has-pending-model-changes` | No changes |
+| `dotnet ef migrations has-pending-model-changes --project src/LogisticsTenderDemo` | No changes |
 | `dotnet list … package --vulnerable --include-transitive` | No known vulnerabilities |
 | `docker compose config --quiet`, `kubectl kustomize deploy/k8s/base` | Valid |
 | `bash scripts/compose-smoke.sh` | `COMPOSE SMOKE PASSED` |
@@ -80,4 +83,4 @@ The database outage was repeated for the current version. The Kubernetes checks 
 - No load test, no accessibility audit with a screen reader, no test in Firefox or Safari.
 - No test with two web replicas. One replica is a decision, see [ADR-8](decisions.md#adr-8-local-kubernetes-with-one-web-replica).
 - The metrics were checked by a test, but not with `dotnet-counters` or an exporter.
-- The Mermaid diagrams were not rendered on GitHub.
+- Rendering of the Mermaid diagrams on GitHub was not verified during the local review.

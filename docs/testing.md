@@ -1,6 +1,6 @@
 # Testing
 
-Each rule is tested at the cheapest level that can really prove it.
+Run tests from the repository root with the SDK specified in [global.json](../global.json). The last recorded local run passed 54 domain and component tests, 44 integration tests and one browser test. See [verification](verification.md) for the environment and limits of that run.
 
 | Level | Project | Proves | Needs |
 |---|---|---|---|
@@ -21,7 +21,14 @@ dotnet test LogisticsTenderDemo.slnx
 
 **Few interfaces for tests.** `IOfferService` exists because the component tests need answers in a chosen order. The page tests need no further interfaces: they use the real services and replace only the `IDbContextFactory`, which can then fail or wait.
 
-**One browser test.** It covers what the other levels cannot: the circuit, the login cookie, and updates between three browsers. Edge cases belong in the faster tests. It uses the installed Chrome and downloads nothing.
+**One browser test.** Playwright launches the installed Google Chrome and creates three isolated browser contexts, one for the buyer and one for each carrier. Each has its own login cookie and Blazor circuit. The test checks that changes appear across sessions.
+
+## Continuous integration
+
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. Pushing a feature branch alone does not trigger it. The two jobs run independently.
+
+- `build-and-test` restores locked packages, checks formatting, builds in Release, runs all three test projects and checks for pending EF Core model changes.
+- `deployment-files` starts the Compose stack, runs the smoke and restart checks, renders the Kubernetes manifests and checks Bash syntax. It does not deploy to a cluster.
 
 ## How the concurrency tests work
 

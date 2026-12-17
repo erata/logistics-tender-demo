@@ -5,7 +5,7 @@ For the owner, before the repository or a new version becomes public.
 ## Secrets and privacy
 
 - [ ] `git status --ignored` shows `.env` as ignored, and `git ls-files` does not list it.
-- [ ] Push only the branch, never `git push --mirror`. Local tools may have left their own refs, see `git for-each-ref`.
+- [ ] Review the branches and tags that will be visible. Push only the intended refs and avoid `git push --mirror`.
 - [ ] Search the files **and the whole history** for secrets, for example with a local run of `gitleaks git`. Report findings without printing the values. Do not rewrite history without the owner's approval.
 - [ ] No real companies, people, internal URLs, machine names or absolute personal paths in files, commit messages and screenshots.
 - [ ] Commit author names and e-mail addresses are the ones the owner wants to show.
@@ -27,5 +27,5 @@ For the owner, before the repository or a new version becomes public.
 
 ## Approval
 
-- [ ] The owner has approved visibility, license and the first push.
-- [ ] CI runs on public GitHub runners without secrets and deploys nothing.
+- [ ] The owner has reviewed the intended visibility, license status and existing pull request discussions.
+- [ ] Check the [latest CI run](https://github.com/erata/logistics-tender-demo/actions/workflows/ci.yml) on `main`. Review logs and artifacts for private data before changing visibility.
