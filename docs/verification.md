@@ -2,7 +2,7 @@
 
 The local results below were recorded on Windows 11 on 2026-12-17 before the review changes were committed as `e837c55`. [PR #1](https://github.com/erata/logistics-tender-demo/pull/1) merged those changes into `main` at `128fd3b`. Both commits have the same file tree. The local results do not establish the outcome of GitHub-hosted CI.
 
-"Earlier version" refers to checks on `9b86275` that were not repeated for the review changes. "Unverified" means no result was available to the reviewer.
+"Earlier version" refers to checks on `9b86275` that were not repeated for the review changes.
 
 ## Status
 
@@ -18,7 +18,7 @@ The local results below were recorded on Windows 11 on 2026-12-17 before the rev
 | Minikube | Earlier version | Deploy, smoke, reset. No browser test. |
 | Rancher Desktop, containerd (nerdctl) | Not executed | Only the check that refuses the wrong engine was tested |
 | Linux and macOS hosts | Not executed | The Bash scripts ran only in Git Bash on Windows |
-| GitHub Actions | Unverified | The workflow is on `main`. See [CI runs](https://github.com/erata/logistics-tender-demo/actions/workflows/ci.yml) for the result of each push or pull request. |
+| GitHub Actions | Passed | Reported by the repository owner for `main` at `f1ea242`. See [CI runs](https://github.com/erata/logistics-tender-demo/actions/workflows/ci.yml) for the result of each push or pull request. |
 
 ## Post-merge checks
 

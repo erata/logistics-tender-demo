@@ -129,10 +129,13 @@ Besides Compose, the application runs natively with the .NET SDK, on Rancher Des
 - If the connection breaks exactly during a commit, the result is unknown to the application. The UI says so and reloads, but offer submissions have no idempotency key. See [docs/concurrency.md](docs/concurrency.md#what-is-not-covered).
 - Signatures are simulated and have no legal effect.
 - Lists have no paging.
-- No license has been chosen yet, so this is not an open-source project.
 
 ## Further documentation
 
 - [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
 - [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md)
 - [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular
+
+## License
+
+[MIT](LICENSE)

@@ -15,7 +15,7 @@ For the owner, before the repository or a new version becomes public.
 
 - [ ] `dotnet list LogisticsTenderDemo.slnx package --vulnerable --include-transitive` reports nothing.
 - [ ] The licenses of all NuGet packages and base images are reviewed.
-- [ ] The owner has chosen a license. **There is none yet.** Until then, do not call the project open source.
+- [ ] The [MIT license](../LICENSE) is still the one the owner wants, and the copyright line is correct.
 
 ## Reproducibility and claims
 
