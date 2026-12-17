@@ -30,7 +30,8 @@ Taken by the browser test from the running application.
 |---|---|
 | Application | .NET 10, ASP.NET Core, Blazor (Interactive Server and static SSR), Minimal API with OpenAPI |
 | Data | EF Core 10, PostgreSQL 17 |
-| Sign-in | Cookie login with demo accounts, or optionally OpenID Connect with Keycloak |
+| Authentication | ASP.NET Core cookies in both modes. Local demo login by default, optional [Keycloak 26.8.3](docs/keycloak.md) with OpenID Connect and Authorization Code Flow with PKCE (S256) |
+| Authorization | Buyer and carrier roles, server-side ownership checks and per-carrier query filters |
 | Tests | xUnit, bUnit, Testcontainers, Playwright |
 | Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, GitHub Actions (CI only, no deployment) |
 
@@ -44,7 +45,9 @@ Taken by the browser test from the running application.
 
 ## Quick start
 
-Run these commands from the repository root with Docker and the Compose v2 CLI. On Windows, use Git Bash or the PowerShell alternative in the comment.
+Choose one sign-in mode. Run commands from the repository root with Docker and Compose v2. On Windows, use Git Bash or the PowerShell alternatives in the comments.
+
+### Default demo login
 
 ```bash
 bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
@@ -55,16 +58,29 @@ The first command creates `.env` with random local passwords. Then open <http://
 
 `docker compose down` stops everything and keeps the data.
 
+### Keycloak login
+
+If the default stack is running, stop it with `docker compose down` first. The following commands start the same application with a local identity provider on port 8180.
+
+```bash
+bash scripts/init-env.sh       # PowerShell: .\scripts\init-env.ps1
+bash scripts/init-keycloak.sh  # PowerShell: .\scripts\init-keycloak.ps1
+docker compose --env-file .env --env-file .env.keycloak -f compose.yaml -f compose.keycloak.yaml up --build -d
+```
+
+Wait for the [realm discovery document](http://localhost:8180/realms/logistics/.well-known/openid-configuration) to return JSON. Open [the application](http://localhost:8080/tenders) using `localhost` and your configured `WEB_PORT`, then select **Sign in with Keycloak**. See [Keycloak setup, testing and shutdown](docs/keycloak.md) for the full procedure.
+
 ## Demo accounts
 
-The default mode uses local cookie login. For a real OpenID Connect authorization code flow with PKCE and individual credentials, follow the [optional Keycloak Compose guide](docs/keycloak.md). Both modes enforce the same buyer and carrier permissions.
+In default mode all three accounts use `DEMO_PASSWORD` from `.env`. In Keycloak mode use the individual password from `.env.keycloak` shown below. Keep both files private. The application enforces the same permissions in either mode.
 
-| Account | Role |
-|---|---|
-| `buyer` | Creates tenders, awards offers, manages contracts |
-| `carrier-alpha`, `carrier-beta` | Submit offers, each for its own fictional company |
+| Account | Keycloak password variable | Permissions |
+|---|---|---|
+| `buyer` | `BUYER_PASSWORD` | Creates tenders, compares all offers, awards and manages contracts |
+| `carrier-alpha` | `ALPHA_PASSWORD` | Submits and views Alpha Freight offers |
+| `carrier-beta` | `BETA_PASSWORD` | Submits and views Beta Cargo offers |
 
-All accounts share the password `DEMO_PASSWORD` from your `.env`. Use a second browser profile to see two users at the same time. The seed data has one open tender with two offers and one draft.
+Use a second browser profile to see two users at the same time. The seed data has one open tender with two offers and one draft.
 
 ## Try the read-only API
 
@@ -87,8 +103,12 @@ The application is a **modular monolith** with one ASP.NET Core host and a separ
 ```mermaid
 flowchart LR
     Browser <-->|"HTML, then SignalR circuit"| Pages["Blazor components"]
+    Browser <-->|"Optional sign-in and logout"| KC["Keycloak"]
+    Auth <-->|"OIDC discovery and code exchange"| KC
     Client["API client"] -->|"JSON, read-only"| Api["Minimal API"]
     subgraph App["One ASP.NET Core process"]
+        Auth["Authentication and session cookie"] --> Pages
+        Auth --> Api
         Pages --> Services["Application services"]
         Api --> Services
         Services --> Core["Core: rules and state machines"]
@@ -129,10 +149,10 @@ Use the .NET SDK specified in [global.json](global.json). Run the first command 
 ```bash
 dotnet test tests/LogisticsTenderDemo.Tests               # domain and components, no Docker
 dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL, needs Docker
-dotnet test tests/LogisticsTenderDemo.E2ETests            # one browser workflow, needs Docker and Google Chrome
+dotnet test tests/LogisticsTenderDemo.E2ETests            # default browser workflow, needs Docker and Google Chrome
 ```
 
-[docs/testing.md](docs/testing.md) explains the strategy. [docs/verification.md](docs/verification.md) records what was run, where, and what was not.
+The [Keycloak browser test](docs/keycloak.md#verify-and-stop) runs only when `KEYCLOAK_TEST_DIR` points to the repository and the seeded Keycloak stack is running. It checks account switching, carrier isolation and logout. See [testing](docs/testing.md) and [recorded results](docs/verification.md).
 
 ## Local deployment options
 

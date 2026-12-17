@@ -301,8 +301,8 @@ Compare [local and Keycloak login](keycloak.md). Put breakpoints in `DemoAccount
 - **Identity comes from the server.** `Actor` is built from the encrypted cookie (`DemoAccounts.ToActor`). `OfferInput` has no carrier field that somebody could change.
 - **Hiding a button is not authorization.** `AuthorizeView` makes the page friendly. `actor.RequireBuyer()` in the service protects the data.
 - **Resource checks.** `OffersVisibleTo(actor)` filters in SQL for pages and API alike. Somebody else's contract is "not found", so its existence is not revealed.
-- **Antiforgery.** Login and logout are normal form posts and need a token. The cookie is `SameSite=Strict` and `HttpOnly`.
-- **Open redirect.** `Login.razor` follows a return URL only if `RedirectHttpResult.IsLocalUrl` accepts it. `//example.org` starts with a slash, but leads to another site.
+- **Antiforgery.** The demo password form and the application's logout POST require antiforgery tokens. Keycloak sign-in starts with a browser redirect. The OIDC handler uses state, correlation and nonce checks. Its temporary cookies use `SameSite=Lax` in this local setup. The resulting application cookie is `SameSite=Strict` and `HttpOnly` in both modes.
+- **Open redirect.** Both the demo form in `Login.razor` and the Keycloak challenge in `Program.cs` validate the return URL with `RedirectHttpResult.IsLocalUrl`. A value such as `//example.org` would send the browser to another site, so the app falls back to `/`.
 - **Logs** contain IDs and status names. They contain no prices, passwords or connection strings.
 
 **Exercise.** Remove the filter in `OffersVisibleTo` and run the integration tests. Which tests fail? Is there a place in the UI that no test covers?

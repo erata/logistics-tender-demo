@@ -5,6 +5,7 @@ Four ways to run the same application. The recommended one is Docker Compose, se
 | Path | You need | URL |
 |---|---|---|
 | [Docker Compose](#docker-compose) | Docker with Compose v2 | http://localhost:8080 |
+| ↳ [Optional Keycloak override](keycloak.md#start) | Compose v2, `.env.keycloak`, free port 8180 | App on http://localhost:8080, issuer on http://localhost:8180/realms/logistics |
 | [Native .NET](#native-net) | .NET SDK 10.0.4xx (10.0.405 or later), Docker for the database | http://localhost:5141 |
 | [Rancher Desktop](#rancher-desktop) | Rancher Desktop with Kubernetes enabled (tested with dockerd) | http://localhost:8080 (port-forward) |
 | [Minikube](#minikube) | Minikube, kubectl, Docker | http://localhost:8080 (port-forward) |
@@ -20,6 +21,8 @@ bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
 **Accounts.** `buyer`, `carrier-alpha` and `carrier-beta` share one password: `DEMO_PASSWORD` in `.env`, or the output of the `password` command on Kubernetes. For individual passwords and OpenID Connect, use the [Keycloak profile](keycloak.md) with Compose. Seeding is safe to repeat and is off by default in `appsettings.json`.
 
 ## Docker Compose
+
+The commands below use the default password form. For OIDC, use the [Keycloak commands](keycloak.md) for both startup and shutdown. The override disables the password-based smoke check. Use the [Keycloak Playwright test](keycloak.md#verify-and-stop) instead. The native scripts and Kubernetes manifests use the default login.
 
 ```bash
 docker compose up --build -d

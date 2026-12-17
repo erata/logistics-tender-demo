@@ -2,6 +2,20 @@
 
 The default Compose stack uses the application's demo login. The [Compose override](../compose.keycloak.yaml) switches the web host to OpenID Connect and starts Keycloak 26.8.3. You need Docker Compose v2 and free host port 8180. Use only a trusted local machine.
 
+## How the host selects a login method
+
+[Program.cs](../src/LogisticsTenderDemo/Program.cs) reads `Authentication:Mode` at startup through [LoginMode](../src/LogisticsTenderDemo/Auth/KeycloakLogin.cs). The Compose override sets `Authentication__Mode=OpenIdConnect` and supplies `Authentication__ClientSecret` from `KC_CLIENT_SECRET`. The client secret is for the server's code exchange only.
+
+| Setting | Default stack | Keycloak stack |
+|---|---|---|
+| Mode | `Demo` or unset | `OpenIdConnect` |
+| Credential check | Application password form | Keycloak realm `logistics` |
+| Identity mapping | Fixed demo account name | Validated issuer and allowlisted `sub` |
+| Application cookie | `logistics-demo-auth` | `logistics-keycloak-auth` |
+| Sign out | Clear the local session | Clear the local session and request provider logout |
+
+An unrecognized mode or a missing OIDC client secret prevents web startup. If Keycloak is unavailable, the host does not enable the shared password form as a fallback.
+
 ## Start
 
 Run these commands at the repository root. The setup scripts leave existing files intact.
@@ -29,6 +43,24 @@ Keep both environment files private. `KC_CLIENT_SECRET` authenticates the web ap
 
 ## Follow a sign-in
 
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant W as ASP.NET Core
+    participant K as Keycloak
+    B->>W: GET /auth/keycloak
+    W-->>B: Redirect with state, nonce and PKCE challenge
+    B->>K: Authenticate in the logistics realm
+    K-->>B: Redirect with authorization code and state
+    B->>W: GET /signin-oidc
+    W->>K: Redeem code with client secret and PKCE verifier
+    K-->>W: Token response
+    W->>W: Validate ID token and map subject to Actor
+    W-->>B: Set application cookie and redirect to local page
+    B->>W: GET /api/tenders with application cookie
+    W-->>B: Tenders visible to this actor
+```
+
 1. The cookie handler redirects an anonymous page request to [Login.razor](../src/LogisticsTenderDemo/Components/Pages/Login.razor). The Keycloak link makes a full browser navigation to `/auth/keycloak`. Only local return URLs are allowed.
 2. The ASP.NET Core OIDC handler challenges the confidential client `logistics-web`. The [realm import](../deploy/keycloak/logistics-realm.json) requires PKCE with S256 and restricts redirects to the configured callback URLs. Keycloak supports pushed authorization requests, so the handler sends the parameters server to server first. The browser URL then shows only `client_id` and `request_uri`, and the PKCE challenge is not visible there.
 3. Keycloak returns a short-lived authorization code to `/signin-oidc`. The host redeems it using the client secret and PKCE verifier. The OIDC middleware validates the identity token against the realm's metadata and signing keys.
@@ -39,7 +71,7 @@ The containers share a network namespace so the host and browser resolve the sam
 
 ## Verify and stop
 
-The default test run skips the external realm test. With the seeded stack running, Google Chrome installed and the SDK available, run the following in PowerShell:
+The default test run skips the external realm test. With the seeded stack running, Google Chrome installed and the SDK available, run the following in PowerShell. Use the same `WEB_PORT` in `.env` and Compose because the test reads the port directly from the file.
 
 ```powershell
 $env:KEYCLOAK_TEST_DIR = (Get-Location).Path

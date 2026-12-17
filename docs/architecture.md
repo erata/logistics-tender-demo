@@ -107,13 +107,13 @@ To see the distinction, open the browser's Network panel and filter for `/api/te
 
 ## Authentication and access control
 
-The steps below describe the default `Demo` mode. In [OpenIdConnect mode](keycloak.md), Keycloak handles credentials. The app maps validated subjects to the same three actors and issues a separate application cookie. Both modes share the service authorization and data filters in step 3.
+The host selects one [login mode](keycloak.md#how-the-host-selects-a-login-method) at startup. Both modes produce a protected application cookie and use the same service authorization and data filters.
 
-1. **Sign in.** [Login.razor](../src/LogisticsTenderDemo/Components/Pages/Login.razor) posts a static form. [DemoAccounts](../src/LogisticsTenderDemo/Auth/DemoAccounts.cs) checks a fixed account name and the shared configured password. It creates claims for name, role and, for carriers, company. The server issues the authentication cookie and accepts only local return URLs.
-2. **Carry the identity.** ASP.NET Core Data Protection protects the authentication ticket. The key ring is stored in PostgreSQL. [Cookie settings](../src/LogisticsTenderDemo/Program.cs) specify `logistics-demo-auth`, `HttpOnly`, `SameSite=Strict`, `SecurePolicy=SameAsRequest` and an eight-hour ticket lifetime. Login and logout use antiforgery validation.
+1. **Sign in.** In Demo mode, [Login.razor](../src/LogisticsTenderDemo/Components/Pages/Login.razor) posts a static form to the application. [DemoAccounts](../src/LogisticsTenderDemo/Auth/DemoAccounts.cs) verifies the username and shared password. In OpenIdConnect mode, [Keycloak handles sign-in](keycloak.md#follow-a-sign-in) and the host maps the validated subject to a local actor. In both cases the application supplies the name, role and carrier claims.
+2. **Carry the identity.** ASP.NET Core Data Protection protects the authentication ticket. The key ring is stored in PostgreSQL. Both [cookie schemes](../src/LogisticsTenderDemo/Program.cs) use `HttpOnly`, `SameSite=Strict`, `SecurePolicy=SameAsRequest` and an eight-hour ticket lifetime. The application uses distinct cookie names and protection schemes so a Demo ticket cannot authenticate an OIDC session.
 3. **Authorize the operation.** HTTP routes require authentication. The API converts the request principal to an `Actor`. Blazor uses the circuit's authentication state. Both paths use service-level role checks and [visibility filters](../src/LogisticsTenderDemo/Data/DbContextExtensions.cs). Changing a form field cannot select a different carrier.
 
-**Local trust boundary.** Anyone with the shared password can sign in as any demo account, including the buyer. This setup demonstrates authorization after sign-in. It cannot establish independent user identities. Local HTTP does not provide transport encryption. See [production considerations](#before-production).
+**Local trust boundary.** In Demo mode, anyone with the shared password can sign in as any account, including the buyer. Keycloak uses separate credentials, but the development realm is disposable. Both configurations use unencrypted local HTTP. See [production considerations](#before-production).
 
 ## The main choices
 
