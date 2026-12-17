@@ -107,13 +107,7 @@ To see the distinction, open the browser's Network panel and filter for `/api/te
 
 ## Authentication and access control
 
-The host selects one [login mode](keycloak.md#how-the-host-selects-a-login-method) at startup. Both modes produce a protected application cookie and use the same service authorization and data filters.
-
-1. **Sign in.** In Demo mode, [Login.razor](../src/LogisticsTenderDemo/Components/Pages/Login.razor) posts a static form to the application. [DemoAccounts](../src/LogisticsTenderDemo/Auth/DemoAccounts.cs) verifies the username and shared password. In OpenIdConnect mode, [Keycloak handles sign-in](keycloak.md#follow-a-sign-in) and the host maps the validated subject to a local actor. In both cases the application supplies the name, role and carrier claims.
-2. **Carry the identity.** ASP.NET Core Data Protection protects the authentication ticket. The key ring is stored in PostgreSQL. Both [cookie schemes](../src/LogisticsTenderDemo/Program.cs) use `HttpOnly`, `SameSite=Strict`, `SecurePolicy=SameAsRequest` and an eight-hour ticket lifetime. The application uses distinct cookie names and protection schemes so a Demo ticket cannot authenticate an OIDC session.
-3. **Authorize the operation.** HTTP routes require authentication. The API converts the request principal to an `Actor`. Blazor uses the circuit's authentication state. Both paths use service-level role checks and [visibility filters](../src/LogisticsTenderDemo/Data/DbContextExtensions.cs). Changing a form field cannot select a different carrier.
-
-**Local trust boundary.** In Demo mode, anyone with the shared password can sign in as any account, including the buyer. Keycloak uses separate credentials, but the development realm is disposable. Both configurations use unencrypted local HTTP. See [production considerations](#before-production).
+The [security guide](security.md) traces the user from sign-in to role and ownership checks. Blazor gets the identity from the circuit's authentication state. The API gets it from the HTTP request. Both paths convert claims to the same `Actor` before calling application services.
 
 ## The main choices
 

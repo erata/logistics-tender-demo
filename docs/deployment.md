@@ -20,6 +20,21 @@ bash scripts/init-env.sh        # PowerShell: .\scripts\init-env.ps1
 
 **Accounts.** `buyer`, `carrier-alpha` and `carrier-beta` share one password: `DEMO_PASSWORD` in `.env`, or the output of the `password` command on Kubernetes. For individual passwords and OpenID Connect, use the [Keycloak profile](keycloak.md) with Compose. Seeding is safe to repeat and is off by default in `appsettings.json`.
 
+## Compose topology
+
+```mermaid
+flowchart TD
+    Browser["Browser"] --> Web["ASP.NET Core web"]
+    Browser -.-> KC["Optional Keycloak"]
+    Web -.-> KC
+    Web --> DB[(PostgreSQL)]
+    Migrate["Migration job"] --> DB
+```
+
+Solid arrows show connections in the default stack. Dashed arrows show the [Keycloak override](keycloak.md). The browser visits Keycloak for sign-in and sign-out. The web host also contacts it for discovery and token exchange.
+
+Compose starts PostgreSQL first. Once the database is healthy, the migration job applies the schema and seeds demo data. The web host starts only after the job succeeds. Keycloak shares the web container's network namespace and can finish starting later.
+
 ## Docker Compose
 
 The commands below use the default password form. For OIDC, use the [Keycloak commands](keycloak.md) for both startup and shutdown. The override disables the password-based smoke check. Use the [Keycloak Playwright test](keycloak.md#verify-and-stop) instead. The native scripts and Kubernetes manifests use the default login.

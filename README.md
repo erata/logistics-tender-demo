@@ -101,23 +101,18 @@ Try the same URL as a carrier to see how the results differ. Both endpoints requ
 The application is a **modular monolith** with one ASP.NET Core host and a separate domain library. It borrows the independent domain model from Clean Architecture. Application services use EF Core directly so the database queries and transaction boundaries stay visible in each use case.
 
 ```mermaid
-flowchart LR
-    Browser <-->|"HTML, then SignalR circuit"| Pages["Blazor components"]
-    Browser <-->|"Optional sign-in and logout"| KC["Keycloak"]
-    Auth <-->|"OIDC discovery and code exchange"| KC
-    Client["API client"] -->|"JSON, read-only"| Api["Minimal API"]
-    subgraph App["One ASP.NET Core process"]
-        Auth["Authentication and session cookie"] --> Pages
-        Auth --> Api
-        Pages --> Services["Application services"]
-        Api --> Services
-        Services --> Core["Core: rules and state machines"]
-        Services --> Port["ISignatureProvider"] --> Fake["Simulated provider"]
-        Services -. "change notifier" .-> Pages
-    end
-    Services -->|EF Core| Db[(PostgreSQL)]
-    Migrate["migrate command"] --> Db
+flowchart TD
+    UI["Blazor pages"] --> Services["Application services"]
+    API["Read-only Minimal API"] --> Services
+    Services --> Domain["Domain rules"]
+    Services --> EF["EF Core"]
+    Services --> Signature["Simulated signature"]
+    EF --> DB[(PostgreSQL)]
 ```
+
+**Authentication** identifies the user through the demo form or Keycloak. **Authorization** determines what that user may do and which records they can see. For example, both carriers can open the same tender, but each sees only its own offers.
+
+Explore the [access checks](docs/security.md), [Keycloak sign-in sequence](docs/keycloak.md#follow-a-sign-in), [transaction timeline](docs/concurrency.md#closing-during-a-submission) and [deployment diagram](docs/deployment.md#compose-topology).
 
 ### Repository map
 
@@ -169,7 +164,7 @@ Besides Compose, the application runs natively with the .NET SDK, on Rancher Des
 ## Further documentation
 
 - [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
-- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [Keycloak login](docs/keycloak.md)
+- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [security](docs/security.md), [Keycloak login](docs/keycloak.md)
 - [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular
 
 ## License

@@ -17,6 +17,27 @@ What happens when two things occur at the same time, and which mechanism decides
 
 The tests are in [`ConcurrencyTests.cs`](../tests/LogisticsTenderDemo.IntegrationTests/ConcurrencyTests.cs).
 
+## Closing during a submission
+
+This example follows a valid offer that acquires its lock before a buyer closes the tender.
+
+```mermaid
+sequenceDiagram
+    participant S as OfferService
+    participant DB as PostgreSQL
+    participant T as TenderService
+    S->>DB: Begin transaction and read tender FOR SHARE
+    DB-->>S: Open tender, shared lock held
+    S->>S: Check status and deadline
+    T->>DB: Update tender to Closed
+    Note over DB,T: Update waits for the shared lock
+    S->>DB: Insert offer and commit
+    DB-->>S: Offer saved, lock released
+    DB-->>T: Close can complete
+```
+
+If closing commits first, the locked read instead returns a closed tender and the domain rejects the offer. [OfferService.SubmitAsync](../src/LogisticsTenderDemo/Services/OfferService.cs) reads the clock after acquiring the lock, so waiting cannot preserve an earlier submission time.
+
 ## Optimistic by default
 
 PostgreSQL changes the system column `xmin` with every update of a row. EF Core uses it as a concurrency token: `UPDATE … WHERE "Id" = @id AND xmin = @old`. If no row matches, somebody was faster.

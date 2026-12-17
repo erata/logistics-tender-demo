@@ -295,6 +295,8 @@ The offer count is a subquery in the same statement. Loading each tender's offer
 
 ## 10. Security
 
+The [security guide](security.md) shows every place where access is checked.
+
 Compare [local and Keycloak login](keycloak.md). Put breakpoints in `DemoAccounts.SignIn`, `KeycloakLogin.ResolveAccount` and `DemoAccounts.ToActor`. Which method runs only during local login? Which runs only after the external provider authenticates the user? Follow the resulting actor into `OffersVisibleTo` and check why two different authentication paths produce the same SQL filter.
 
 - **Authentication** answers "who are you?": the cookie middleware. **Authorization** answers "may you do this?": `RequireBuyer` for actions and `OffersVisibleTo` for data.
