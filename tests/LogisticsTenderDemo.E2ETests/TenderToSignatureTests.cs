@@ -32,7 +32,8 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
     public async Task Buyer_and_carriers_go_from_a_new_tender_to_a_signed_contract()
     {
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Channel = "chrome" });
+        // English UI language, so date inputs look the same on every machine.
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Channel = "chrome", Args = ["--lang=en-US"] });
 
         var buyer = await SignInAsync(browser, PostgresApp.Buyer);
         await buyer.GotoAsync("/tenders");
@@ -51,6 +52,7 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
         var beta = await SignInAsync(browser, PostgresApp.Beta);
         await SubmitOfferAsync(beta, tenderUrl, "1725.50", "2");
         await Expect(beta.GetByRole(AriaRole.Article)).ToHaveCountAsync(1); // Beta does not see Alpha's offer.
+        await ScreenshotAsync(beta, "carrier-offer");
 
         // The buyer has not reloaded: both offers arrived through the change notifier.
         var cards = buyer.GetByRole(AriaRole.Article);
@@ -63,6 +65,7 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
         await ClickAsync(buyer, $"Award to {PostgresApp.Beta.CarrierName}");
         await Expect(Status(buyer)).ToHaveTextAsync("Awarded");
         await Expect(beta.GetByText("Winning offer")).ToBeVisibleAsync();
+        await ScreenshotAsync(beta, "carrier-won");
         await Expect(Status(alpha)).ToHaveTextAsync("Awarded");
         await Expect(alpha.GetByText("Winning offer")).ToHaveCountAsync(0);
 
@@ -70,6 +73,7 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
         await ClickAsync(buyer, "Approve contract");
         await ClickAsync(buyer, "Start simulated signature");
         await Expect(Status(buyer)).ToHaveTextAsync("Signature pending");
+        await ScreenshotAsync(buyer, "signature-pending");
         await beta.GetByRole(AriaRole.Link, new() { Name = "Open contract" }).ClickAsync();
         await Expect(Status(beta)).ToHaveTextAsync("Signature pending");
 
@@ -80,6 +84,11 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
         await Expect(buyer.GetByText("Duplicate event ignored")).ToBeVisibleAsync();
         await Expect(buyer.Locator(".history li")).ToHaveCountAsync(4);
         await ScreenshotAsync(buyer, "signed-contract");
+
+        await buyer.GotoAsync("/tenders");
+        await Expect(buyer.GetByRole(AriaRole.Link, new() { Name = Title })).ToBeVisibleAsync();
+        await WaitForCircuitAsync(buyer, "Create draft");
+        await ScreenshotAsync(buyer, "tender-list");
     }
 
     /// <summary>Every user gets an isolated browser context with its own cookies.</summary>
@@ -121,7 +130,10 @@ public sealed class TenderToSignatureTests(BrowserApp app) : IClassFixture<Brows
 
     private static async Task ScreenshotAsync(IPage page, string name)
     {
-        if (Environment.GetEnvironmentVariable("SCREENSHOT_DIR") is { Length: > 0 } directory)
-            await page.ScreenshotAsync(new() { Path = Path.Combine(directory, $"{name}.png"), FullPage = true });
+        if (Environment.GetEnvironmentVariable("SCREENSHOT_DIR") is not { Length: > 0 } directory)
+            return;
+        // Browser extensions and local filtering software can add elements outside <body>.
+        await page.EvaluateAsync("() => document.querySelectorAll('html > :not(head, body)').forEach(e => e.remove())");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(directory, $"{name}.png"), FullPage = true });
     }
 }

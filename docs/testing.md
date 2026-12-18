@@ -65,3 +65,5 @@ The browser test writes the pictures of the README when `SCREENSHOT_DIR` is set 
 ```bash
 SCREENSHOT_DIR="$PWD/docs/images" dotnet test tests/LogisticsTenderDemo.E2ETests
 ```
+
+It saves six pictures along the workflow. Chrome starts with an English UI so date fields look the same on every machine. Before each picture, the test removes elements that browser extensions or local filtering software add outside `<body>`.

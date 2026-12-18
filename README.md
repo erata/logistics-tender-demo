@@ -18,11 +18,15 @@ Tender and contract detail pages refresh automatically when another user changes
 
 ## Screenshots
 
-Taken by the browser test from the running application.
+One workflow in order, taken by the browser test from the running application. All data is fictional.
 
-| Compare offers | Signed contract after a repeated event |
+| 1. The buyer creates and tracks tenders | 2. A carrier submits an offer and sees only its own |
 |---|---|
-| ![A tender page with two offers sorted by price](docs/images/compare-offers.png) | ![A contract page with its history and the message that a duplicate event was ignored](docs/images/signed-contract.png) |
+| ![The tender list with an awarded tender and the form for a new tender](docs/images/tender-list.png) | ![A carrier's tender page with one own offer and the offer form](docs/images/carrier-offer.png) |
+| **3. The buyer compares all offers** | **4. The winner sees the result without a reload** |
+| ![A tender page with two offers sorted by price and award buttons](docs/images/compare-offers.png) | ![The winning carrier's tender page with the offer marked as the winning offer](docs/images/carrier-won.png) |
+| **5. The contract waits for the simulated signature** | **6. Signed, and a repeated event changes nothing** |
+| ![A contract with the status signature pending and buttons to simulate success or failure](docs/images/signature-pending.png) | ![A contract page with its history and the message that a duplicate event was ignored](docs/images/signed-contract.png) |
 
 ## Technology stack
 
