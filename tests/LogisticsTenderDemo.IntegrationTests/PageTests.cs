@@ -122,7 +122,7 @@ public sealed class PageTests : BunitContext
         var tenderId = await _app.OpenTenderAsync();
         var offerId = await _app.SubmitAsync(Alpha, tenderId, 100m, 2);
         var page = RenderTender(Buyer, tenderId);
-        var gate = new Gate();
+        using var gate = new Gate();
         _contractDb.BeforeCreate = gate.WaitAsync;
 
         // Closing reloads the page twice: for the own notification and after the change. Both reads have
@@ -270,7 +270,7 @@ public sealed class PageTests : BunitContext
     }
 
     /// <summary>Lets a test stop operations at a known point and continue them later.</summary>
-    private sealed class Gate
+    private sealed class Gate : IDisposable
     {
         private readonly SemaphoreSlim _entered = new(0);
         private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -288,6 +288,8 @@ public sealed class PageTests : BunitContext
             for (var i = 0; i < count; i++)
                 Assert.True(await _entered.WaitAsync(TimeSpan.FromSeconds(10)), $"Only {i} of {count} operations arrived.");
         }
+
+        public void Dispose() => _entered.Dispose();
     }
 
     private sealed class HookedDbFactory(IDbContextFactory<AppDbContext> inner) : IDbContextFactory<AppDbContext>

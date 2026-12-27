@@ -3,6 +3,8 @@
 !global.json
 !Directory.Build.props
 !Directory.Packages.props
+# Analyzer settings: without them the Release build would fail on rules that are switched off on purpose.
+!.editorconfig
 !src
 **/bin
 **/obj

@@ -1,5 +1,22 @@
 # Verification
 
+## Observability and security scans, 2026-12-27
+
+Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/observability-and-quality`, before GitHub-hosted CI ran it.
+
+| Check | Result |
+|---|---|
+| Release build with `AnalysisLevel=latest-recommended`, `dotnet format --verify-no-changes` | 0 warnings, no changes |
+| Locked restore, Release build, `dotnet test -c Release` on the final code | 61 unit/component, 45 integration and the default Chrome workflow passed. The Keycloak test was skipped as intended. The new integration test checks the workflow spans, the existing one the new metrics. |
+| Compose with `compose.observability.yaml` in a separate Compose project | All seven containers up with read-only root file systems. One browser workflow in Chrome produced metrics in Prometheus, traces in Jaeger and logs in Loki. In Grafana, a Loki log line opened its Jaeger trace: Blazor click, `signature.event` span, SQL commands. |
+| `scripts/compose-smoke.ps1` | Passed, including the restart with a read-only PostgreSQL root file system |
+| Minikube (separate profile, docker driver) | `k8s.ps1 deploy`, `k8s.sh observability`, a second `deploy` that kept the `OTEL_*` variables, and `k8s.ps1 smoke` passed. All observability pods ran without restarts, Prometheus loaded the six alert rules and received the app's metrics. The profile was deleted afterwards. |
+| `otelcol-contrib validate`, `promtool check config`, `promtool check rules` | Valid, no deprecation warnings |
+| Trivy 0.77.0, repository (vulnerabilities, secrets, misconfiguration) | No high or critical findings after the PostgreSQL container got a read-only root file system |
+| Trivy 0.77.0, application image, fixed vulnerabilities only | No high or critical findings |
+
+Not done locally: the CodeQL and dependency-review jobs, which run only on GitHub.
+
 ## Optional Keycloak profile, 2026-12-17
 
 The local working tree passed locked restore, Release build (zero warnings), formatting and the NuGet audit. A separate Compose project ran Keycloak 26.8.3, the web host and a seeded PostgreSQL database. With `KEYCLOAK_TEST_DIR` enabled, `dotnet test -c Release --no-build` passed **107 tests** (61 unit/component, 44 integration, 2 Chrome workflows), with zero skips.
@@ -90,5 +107,5 @@ The database outage was repeated for the current version. The Kubernetes checks 
 
 - No load test, no accessibility audit with a screen reader, no test in Firefox or Safari.
 - No test with two web replicas. One replica is a decision, see [ADR-8](decisions.md#adr-8-local-kubernetes-with-one-web-replica).
-- The metrics were checked by a test, but not with `dotnet-counters` or an exporter.
+- The metrics were checked by a test and through the OpenTelemetry stack, but not with `dotnet-counters`.
 - Rendering of the Mermaid diagrams on GitHub was not verified during the local review.

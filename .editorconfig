@@ -1,0 +1,25 @@
+# Analyzer settings, checked in CI by "dotnet build" (warnings are errors). Formatting keeps the defaults.
+root = true
+
+# EF Core writes these files. They are not edited by hand, so their findings are not actionable.
+[**/Migrations/*.cs]
+generated_code = true
+
+[*.cs]
+# AnalysisLevel latest-recommended (Directory.Build.props) is the baseline. The rules below are switched off
+# on purpose, each with the reason, instead of hiding warnings without explanation.
+
+# Naming rules for public libraries consumed from other .NET languages. This is an application.
+dotnet_diagnostic.CA1711.severity = none # "PostgresCollection" is xUnit's collection-definition convention.
+dotnet_diagnostic.CA1716.severity = none # "Shared" is a common Blazor folder name, and VB is not a consumer.
+dotnet_diagnostic.CA1720.severity = none # "Signed" is a contract status, not a type name.
+dotnet_diagnostic.CA1725.severity = none # "ct" is the project-wide name for CancellationToken parameters.
+
+# LoggerMessage source generation pays off on hot paths. Here every log line marks a rare business event, and
+# message templates with named placeholders already give structured logs. Revisit if a log call ends up in a loop.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+
+[tests/**.cs]
+# Test names are sentences: Offer_after_the_deadline_is_rejected.
+dotnet_diagnostic.CA1707.severity = none

@@ -1,12 +1,12 @@
 # Testing
 
-Run tests from the repository root with the SDK specified in [global.json](../global.json). The default suite includes 61 domain, authentication and component tests, 44 integration tests and one browser workflow. A second browser test requires the [Keycloak stack](keycloak.md#verify-and-stop). See [verification](verification.md) for recorded results.
+Run tests from the repository root with the SDK specified in [global.json](../global.json). The default suite includes 61 domain, authentication and component tests, 45 integration tests and one browser workflow. A second browser test requires the [Keycloak stack](keycloak.md#verify-and-stop). See [verification](verification.md) for recorded results.
 
 | Level | Project | Proves | Needs |
 |---|---|---|---|
 | Domain | `LogisticsTenderDemo.Tests` | State machines, limits, deadline | Nothing |
 | Component (bUnit) | `LogisticsTenderDemo.Tests` | Validation, loading and error states, double clicks, late responses, disposal | Nothing |
-| Service and API | `LogisticsTenderDemo.IntegrationTests` | Queries, roles, data isolation, login, migrations, idempotency | Docker |
+| Service and API | `LogisticsTenderDemo.IntegrationTests` | Queries, roles, data isolation, login, migrations, idempotency, workflow metrics and spans | Docker |
 | Page on real services (bUnit) | `LogisticsTenderDemo.IntegrationTests` | What the user sees when a write succeeds and the refresh fails, live updates | Docker |
 | Concurrency | `LogisticsTenderDemo.IntegrationTests` | The table in [concurrency.md](concurrency.md) | Docker |
 | Browser (Playwright) | `LogisticsTenderDemo.E2ETests` | One workflow with three users, circuits and cookies | Docker, Google Chrome |
@@ -26,10 +26,16 @@ dotnet test LogisticsTenderDemo.slnx
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. Pushing a feature branch alone does not trigger it. The two jobs run independently.
+The [CI workflow](../.github/workflows/ci.yml) and the [security workflow](../.github/workflows/security.yml) run on pull requests and pushes to `main`. Pushing a feature branch alone does not trigger them. All jobs run independently.
 
-- `build-and-test` restores locked packages, checks formatting, builds in Release, runs all three test projects and checks for pending EF Core model changes.
+- `build-and-test` restores locked packages (which also audits them for known vulnerabilities), checks formatting, builds in Release with the .NET analyzers at the `recommended` level and warnings as errors, runs all three test projects and checks for pending EF Core model changes.
 - `deployment-files` starts the Compose stack, runs the smoke and restart checks, renders the Kubernetes manifests and checks Bash syntax. It does not deploy to a cluster.
+- `observability-files` validates the collector configuration, the Prometheus configuration with its alert rules and the dashboard JSON, and renders the Compose overlay and the Kubernetes manifests of the [observability stack](observability.md).
+- `codeql` analyzes the C# code and the workflow files with the `security-and-quality` queries. Findings appear under *Security > Code scanning*. It also runs weekly.
+- `dependency-review` fails a pull request that adds a dependency with a known high or critical vulnerability.
+- `trivy` scans the repository for vulnerable packages, committed secrets and Dockerfile or Kubernetes misconfiguration, then builds the image and scans its operating-system and .NET packages. High and critical findings with an available fix fail the job.
+
+[Dependabot](../.github/dependabot.yml) opens weekly update pull requests for NuGet packages, GitHub Actions and container images. Analyzer rules that are switched off on purpose are listed with their reason in [.editorconfig](../.editorconfig).
 
 ## How the concurrency tests work
 

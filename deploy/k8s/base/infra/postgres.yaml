@@ -75,11 +75,22 @@ spec:
               memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
+            # PostgreSQL writes only to its data volume, its socket folder and /tmp.
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
   # No storageClassName: the default class of the local cluster provides the volume.
   volumeClaimTemplates:
     - metadata:

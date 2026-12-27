@@ -1,0 +1,79 @@
+# Security scans: static analysis, dependency review and container scanning. Checks only, no secrets.
+# Results of CodeQL appear under Security > Code scanning. The other jobs fail the run on a finding.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so new advisories for unchanged dependencies are found too.
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: csharp
+            build-mode: manual
+          # The workflow files themselves: injection through untrusted input, overly broad permissions.
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        if: matrix.language == 'csharp'
+        with:
+          global-json-file: global.json
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-and-quality
+      - name: Build
+        if: matrix.build-mode == 'manual'
+        run: dotnet build LogisticsTenderDemo.slnx -c Release
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  dependency-review:
+    # Compares the dependencies of a pull request with its base: new known vulnerabilities fail the check.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  trivy:
+    # Trivy runs from its pinned container image, not through a third-party action.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Repository - vulnerable packages, committed secrets, Dockerfile and Kubernetes misconfiguration
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" "$TRIVY_IMAGE"
+          fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+      - name: Build the application image
+        run: docker build -t logistics-tender-demo:scan .
+      - name: Image - operating system and .NET packages with an available fix
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"
+          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 logistics-tender-demo:scan

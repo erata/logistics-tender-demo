@@ -2,7 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 WORKDIR /repo
 
 # Project and lock files first: the restore layer is reused until a dependency changes.
-COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/LogisticsTenderDemo.Core/LogisticsTenderDemo.Core.csproj src/LogisticsTenderDemo.Core/packages.lock.json src/LogisticsTenderDemo.Core/
 COPY src/LogisticsTenderDemo/LogisticsTenderDemo.csproj src/LogisticsTenderDemo/packages.lock.json src/LogisticsTenderDemo/
 RUN dotnet restore src/LogisticsTenderDemo --locked-mode
