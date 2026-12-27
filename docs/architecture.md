@@ -22,11 +22,13 @@ src/
     Api/                               Read-only HTTP endpoints and error responses
     Auth/                              Demo accounts, optional Keycloak login, conversion from claims to Actor
     Services/                          Use cases, DTOs, provider adapter and notifications
+    Integrations/                      Azure Blob Storage archive and Service Bus queue (optional)
     Data/
       Migrations/                      EF Core schema history and model snapshot
       AppDbContext.cs                  Entity mappings, indexes and constraints
       DbContextExtensions.cs           Visibility queries and conflict handling
       DemoData.cs                      Synthetic seed data
+    Observability/                     OpenTelemetry registration
     Operations/                        Command-line tasks and database readiness
     Properties/                        Local launch profiles
     wwwroot/                           Static assets
@@ -37,6 +39,9 @@ tests/
 scripts/                               Local setup, deployment and smoke checks
 deploy/k8s/base/                       Infrastructure, migration job and web manifests
 deploy/keycloak/                       Realm import for the optional Keycloak login
+deploy/observability/                  Collector, Prometheus, Grafana and their Kubernetes manifests
+deploy/azure-local/                    Queue definition for the Service Bus emulator
+deploy/azure/                          Bicep templates for Azure Container Apps
 .github/workflows/                     CI checks
 docs/                                  Decisions, workflows and verification evidence
 ```
@@ -191,6 +196,10 @@ When a component is disposed, it unsubscribes first and then cancels its pending
 - **Traces.** Each workflow step has a span with its IDs, below the Blazor or HTTP span and above the SQL commands.
 
 [TelemetrySetup](../src/LogisticsTenderDemo/Observability/TelemetrySetup.cs) registers OpenTelemetry for all three signals and exports over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The optional Compose and Kubernetes stack with collector, Prometheus, Jaeger, Loki, Grafana and alert rules is described in [observability.md](observability.md). Without it, `dotnet-counters monitor --name LogisticsTenderDemo --counters LogisticsTenderDemo.Workflow` still reads the counters.
+
+## Azure integrations
+
+Two optional adapters in [Integrations](../src/LogisticsTenderDemo/Integrations) connect the workflow to Azure. `BlobContractArchive` stores archive copies, and `ContractArchiveService` with its worker decides what to archive. `SignatureEventQueue` and `SignatureEventConsumer` carry signature events through Service Bus to the existing `ContractService.HandleSignatureEventAsync`. Services do not know whether a queue is in between. Each adapter is registered only when its setting is present, locally with emulators and in Azure with a managed identity. See [azure.md](azure.md) and [ADR-14](decisions.md#adr-14-azure-services-behind-configuration-emulators-locally).
 
 ## Scaling out
 

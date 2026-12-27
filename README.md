@@ -37,9 +37,10 @@ One workflow in order, taken by the browser test from the running application. A
 | Authentication | ASP.NET Core cookies in both modes. Local demo login by default, optional [Keycloak 26.8.3](docs/keycloak.md) with OpenID Connect and Authorization Code Flow with PKCE (S256) |
 | Authorization | Buyer and carrier roles, server-side ownership checks and per-carrier query filters |
 | Observability | OpenTelemetry traces, metrics and logs over OTLP. Optional local stack: OpenTelemetry Collector, Prometheus with alert rules, Jaeger, Loki and a provisioned Grafana dashboard |
-| Tests | xUnit, bUnit, Testcontainers, Playwright |
+| Azure | Blob Storage for the contract archive and Service Bus for signature events, with managed identity. Locally Azurite and the Service Bus emulator. Bicep templates for Container Apps, PostgreSQL Flexible Server, Key Vault and Application Insights |
+| Tests | xUnit, bUnit, Testcontainers (PostgreSQL, Azurite, Service Bus emulator), Playwright |
 | Code quality and security | .NET analyzers (warnings are errors), `dotnet format`, CodeQL, dependency review, Trivy repository and image scans, Dependabot |
-| Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, GitHub Actions (CI only, no deployment) |
+| Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, Bicep for Azure Container Apps, GitHub Actions (CI only, no deployment) |
 
 ## Engineering highlights
 
@@ -48,6 +49,7 @@ One workflow in order, taken by the browser test from the running application. A
 - **Idempotent signature events.** The event record and the state change commit together. A duplicate waits for the first delivery and is then ignored. → [`ContractService`](src/LogisticsTenderDemo/Services/ContractService.cs)
 - **Honest feedback in the UI.** A saved change is never reported as failed because the read after it failed, and a slow response never replaces a newer one. → [`AppComponent`](src/LogisticsTenderDemo/Components/AppComponent.cs)
 - **Traceable from click to SQL.** OpenTelemetry follows a Blazor click through the workflow span to each SQL command. Log lines carry the trace ID, and business metrics such as award conflicts and duplicate signature events feed a Grafana dashboard and Prometheus alerts. → [Observability](docs/observability.md)
+- **Azure locally, same code in the cloud.** Signed contracts are archived to Blob Storage once and never overwritten, and signature events can travel through a Service Bus queue with dead-lettering. Locally Azurite and the Service Bus emulator stand in; in Azure a managed identity replaces every key. → [Azure](docs/azure.md)
 - **Concurrency tests without luck.** The tests stop operations at defined points and ask PostgreSQL which sessions are blocked, instead of relying on delays. → [`ConcurrencyTests`](tests/LogisticsTenderDemo.IntegrationTests/ConcurrencyTests.cs)
 
 ## Quick start
@@ -90,6 +92,18 @@ docker compose --env-file .env --env-file .env.observability -f compose.yaml -f 
 Grafana opens on <http://localhost:3000> with the **Logistics Tender Workflow** dashboard, Jaeger on <http://localhost:16686> and Prometheus on <http://localhost:9090>. See [observability](docs/observability.md) for the signals, alerts and the Kubernetes variant.
 
 ![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event](docs/images/grafana-dashboard.png)
+
+### With local Azure services
+
+Adds Azurite (Blob Storage) and the Service Bus emulator. The emulator is licensed separately; read [the license terms](docs/azure.md#license-terms) and set `ACCEPT_EULA=Y` in `.env.azure` before the first start.
+
+```bash
+bash scripts/init-env.sh     # PowerShell: .\scripts\init-env.ps1
+bash scripts/init-azure.sh   # PowerShell: .\scripts\init-azure.ps1
+docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.azure.yaml up --build -d
+```
+
+Sign a contract and an archive copy appears on its page within seconds. See [Azure](docs/azure.md) for the configuration, the tests and the Bicep deployment.
 
 ## Demo accounts
 
@@ -187,7 +201,7 @@ Besides Compose, the application runs natively with the .NET SDK, on Rancher Des
 ## Further documentation
 
 - [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
-- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [observability](docs/observability.md), [security](docs/security.md), [Keycloak login](docs/keycloak.md)
+- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [observability](docs/observability.md), [Azure](docs/azure.md), [security](docs/security.md), [Keycloak login](docs/keycloak.md)
 - [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular
 
 ## License

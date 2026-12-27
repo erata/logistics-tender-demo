@@ -48,3 +48,14 @@ These are application-level query filters. A new query must explicitly reuse the
 The demo login form and logout POST require antiforgery validation. Both login paths restrict return URLs to local destinations. A Blazor circuit already open in another tab can retain its identity until reloaded.
 
 Both setups use local HTTP. The application stores Data Protection keys in PostgreSQL without additional encryption at rest. The disposable Keycloak realm is for development. See [production considerations](architecture.md#before-production).
+
+## Azure resources
+
+The [Azure templates](azure.md#deploy-to-azure) give the app no keys or connection strings for storage and messaging.
+
+- The app runs with a user-assigned managed identity. Its roles are *Storage Blob Data Contributor* on the archive container only, *Azure Service Bus Data Sender* and *Data Receiver* on the signature queue only, and *Key Vault Secrets User*.
+- The storage account has shared-key access and public blob access switched off. Service Bus has local (SAS) authentication switched off.
+- The database connection string and the demo password are Key Vault secrets, referenced by Container Apps, not stored in the app's settings.
+- Archive copies are served only through `GET /api/contracts/{id}/archive`, which applies the same contract visibility as the page. The blob container is never exposed to the browser.
+
+The local emulators use well-known development keys (`UseDevelopmentStorage=true`, `SAS_KEY_VALUE`). They are not secrets, they work only against the emulators, and every emulator port is bound to `127.0.0.1`.

@@ -1,6 +1,6 @@
 # Testing
 
-Run tests from the repository root with the SDK specified in [global.json](../global.json). The default suite includes 61 domain, authentication and component tests, 45 integration tests and one browser workflow. A second browser test requires the [Keycloak stack](keycloak.md#verify-and-stop). See [verification](verification.md) for recorded results.
+Run tests from the repository root with the SDK specified in [global.json](../global.json). The default suite includes 62 domain, authentication and component tests, 49 integration tests and one browser workflow. Two more integration tests need the [Service Bus emulator](azure.md#tests) and are skipped by default. A second browser test requires the [Keycloak stack](keycloak.md#verify-and-stop). See [verification](verification.md) for recorded results.
 
 | Level | Project | Proves | Needs |
 |---|---|---|---|
@@ -9,6 +9,8 @@ Run tests from the repository root with the SDK specified in [global.json](../gl
 | Service and API | `LogisticsTenderDemo.IntegrationTests` | Queries, roles, data isolation, login, migrations, idempotency, workflow metrics and spans | Docker |
 | Page on real services (bUnit) | `LogisticsTenderDemo.IntegrationTests` | What the user sees when a write succeeds and the refresh fails, live updates | Docker |
 | Concurrency | `LogisticsTenderDemo.IntegrationTests` | The table in [concurrency.md](concurrency.md) | Docker |
+| Azure Blob Storage | `LogisticsTenderDemo.IntegrationTests` | Contract archive against Azurite: once, never overwritten, retried, access-checked | Docker |
+| Azure Service Bus (opt-in) | `LogisticsTenderDemo.IntegrationTests` | Duplicate delivery, dead-lettering | Docker, `SERVICEBUS_EMULATOR_ACCEPT_EULA=Y` (license acceptance) |
 | Browser (Playwright) | `LogisticsTenderDemo.E2ETests` | One workflow with three users, circuits and cookies | Docker, Google Chrome |
 | Keycloak (opt-in) | `LogisticsTenderDemo.E2ETests` | Three successive sign-ins, carrier isolation and logout | Seeded Keycloak Compose stack, Google Chrome, `KEYCLOAK_TEST_DIR` |
 
@@ -31,6 +33,7 @@ The [CI workflow](../.github/workflows/ci.yml) and the [security workflow](../.g
 - `build-and-test` restores locked packages (which also audits them for known vulnerabilities), checks formatting, builds in Release with the .NET analyzers at the `recommended` level and warnings as errors, runs all three test projects and checks for pending EF Core model changes.
 - `deployment-files` starts the Compose stack, runs the smoke and restart checks, renders the Kubernetes manifests and checks Bash syntax. It does not deploy to a cluster.
 - `observability-files` validates the collector configuration, the Prometheus configuration with its alert rules and the dashboard JSON, and renders the Compose overlay and the Kubernetes manifests of the [observability stack](observability.md).
+- `azure-files` lints and builds the [Bicep templates](azure.md#deploy-to-azure) and their parameter file, validates the emulator queue definition and renders the Compose overlay. It starts no emulator, so no license is accepted in CI.
 - `codeql` analyzes the C# code and the workflow files with the `security-and-quality` queries. Findings appear under *Security > Code scanning*. It also runs weekly.
 - `dependency-review` fails a pull request that adds a dependency with a known high or critical vulnerability.
 - `trivy` scans the repository for vulnerable packages, committed secrets and Dockerfile or Kubernetes misconfiguration, then builds the image and scans its operating-system and .NET packages. High and critical findings with an available fix fail the job.

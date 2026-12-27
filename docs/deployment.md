@@ -1,12 +1,13 @@
 # Local deployment
 
-Four ways to run the same application. The recommended one is Docker Compose, see the [quick start](../README.md#quick-start). Nothing here deploys to a cloud or to production.
+Four ways to run the same application. The recommended one is Docker Compose, see the [quick start](../README.md#quick-start). Nothing here deploys to production. Bicep templates for Azure Container Apps are described in [azure.md](azure.md#deploy-to-azure).
 
 | Path | You need | URL |
 |---|---|---|
 | [Docker Compose](#docker-compose) | Docker with Compose v2 | http://localhost:8080 |
 | ↳ [Optional Keycloak override](keycloak.md#start) | Compose v2, `.env.keycloak`, free port 8180 | App on http://localhost:8080, issuer on http://localhost:8180/realms/logistics |
 | ↳ [Optional observability override](observability.md#start) | Compose v2, `.env.observability`, free ports 3000, 9090, 16686 | Grafana on http://localhost:3000 |
+| ↳ [Optional Azure emulators override](azure.md#local-emulators) | Compose v2, `.env.azure`, accepted emulator licenses, free ports 10000, 5672, 5300 | App on http://localhost:8080, Azurite on http://localhost:10000 |
 | [Native .NET](#native-net) | .NET SDK 10.0.4xx (10.0.405 or later), Docker for the database | http://localhost:5141 |
 | [Rancher Desktop](#rancher-desktop) | Rancher Desktop with Kubernetes enabled (tested with dockerd) | http://localhost:8080 (port-forward) |
 | [Minikube](#minikube) | Minikube, kubectl, Docker | http://localhost:8080 (port-forward) |

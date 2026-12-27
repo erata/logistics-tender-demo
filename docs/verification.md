@@ -1,5 +1,21 @@
 # Verification
 
+## Azure integrations, 2026-12-27
+
+Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/azure-local`, before GitHub-hosted CI ran it.
+
+| Check | Result |
+|---|---|
+| `dotnet format --verify-no-changes`, Release build | No changes, 0 warnings |
+| `dotnet test -c Release` | 62 unit/component, 49 integration and the default Chrome workflow passed. The two Service Bus tests and the Keycloak test were skipped as intended. |
+| Archive tests against Azurite 3.38.0 (Testcontainers) | Archived once, never overwritten, retried after a failed upload, readable by buyer and winning carrier only, `401` for anonymous requests |
+| `dotnet ef migrations has-pending-model-changes` | No pending changes |
+| Bicep 0.50.24 `lint`, `build` and `build-params` | No warnings or errors |
+| `docker compose ... -f compose.azure.yaml config` | Renders, with a placeholder for `ACCEPT_EULA` |
+| Trivy 0.77.0, repository | No high or critical findings |
+
+Not done: the Service Bus emulator and SQL Server were not started, because that requires accepting their licenses (see [azure.md](azure.md#license-terms)). The two Service Bus tests and the full Compose overlay are therefore unverified. The Bicep templates were not deployed to a subscription.
+
 ## Observability and security scans, 2026-12-27
 
 Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/observability-and-quality`, before GitHub-hosted CI ran it.

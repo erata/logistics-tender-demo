@@ -74,6 +74,8 @@ stateDiagram-v2
 | Known event ID, different content | Conflict |
 | New event ID, old request | Rejected |
 
+When [Service Bus is configured](azure.md), *Simulate signature result* and *Replay last event* put the event on the queue `signature-events` and the page reports it as queued. A consumer applies it with the same rules as the table above. A duplicate delivery is completed without effect. A rejected event goes to the dead-letter queue and changes nothing.
+
 Code: [`Contract`](../src/LogisticsTenderDemo.Core/Contract.cs), [`ContractService`](../src/LogisticsTenderDemo/Services/ContractService.cs)
 
 ## Permissions
@@ -91,9 +93,13 @@ Services enforce this table for pages and API. Hidden buttons are only a conveni
 
 ## Document archiving
 
-In this demo, `Signed` means the simulated provider reported success. [Contract](../src/LogisticsTenderDemo.Core/Contract.cs) records the tender, winning offer, status and signature request information. The audit history answers who changed a status and when. There is no signed PDF, archive identifier, document retrieval endpoint or retention workflow.
+In this demo, `Signed` means the simulated provider reported success. When [Blob Storage is configured](azure.md), a background worker writes a JSON copy of each signed contract to the container `contract-archive`: terms, signature history and the notice that the signature is simulated. The blob name and time are saved on the contract.
 
-If an archive integration becomes necessary, first define what document the provider returns and how to identify its version. Track archival delivery separately from signature status. A failed upload should allow retrying the same document without asking anyone to sign again. This is a possible extension only.
+- Archiving is tracked separately from the signature. A signed contract is never changed back because an upload failed; the worker retries on its next run.
+- A copy is written once. A second upload for the same contract keeps the first copy.
+- Only the parties who may see the contract can download the copy, from the contract page or from `GET /api/contracts/{id}/archive`.
+
+There is still no signed PDF from a real provider and no retention workflow. Versioning and soft delete on the Azure storage account protect copies against accidental deletion, but they are not a legal retention policy.
 
 ## Audit history
 
