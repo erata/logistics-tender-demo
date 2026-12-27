@@ -1,0 +1,36 @@
+# Read-only data sources, created when Grafana starts. The UIDs are referenced by the dashboard.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    url: http://jaeger:16686
+    editable: false
+    jsonData:
+      # From a span to the log lines written while it was active.
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        filterByTraceID: true
+        customQuery: true
+        query: '{service_name="$${__span.tags["service.name"]}"} | trace_id="$${__span.traceId}"'
+  - name: Loki
+    uid: loki
+    type: loki
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      # From a log line to its trace. Loki stores the OTLP trace ID as structured metadata.
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          url: "$${__value.raw}"
+          datasourceUid: jaeger

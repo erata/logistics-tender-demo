@@ -1,0 +1,22 @@
+# Prometheus scrapes the collector, not the app: the app pushes OTLP and needs no /metrics endpoint.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yaml
+
+scrape_configs:
+  # Application metrics, translated by the collector. job and instance come from service.name and
+  # service.instance.id, so honor_labels keeps them instead of replacing them with the collector's.
+  - job_name: otel-collector-app-metrics
+    honor_labels: true
+    static_configs:
+      - targets: ["otel-collector:8889"]
+  # The collector's own health: received, refused and exported data points.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

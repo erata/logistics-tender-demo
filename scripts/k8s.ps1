@@ -2,18 +2,22 @@
 #   scripts\k8s.ps1 deploy -Context rancher-desktop -Engine docker|nerdctl [-Tag TAG] [-SkipBuild]
 #   scripts\k8s.ps1 deploy -Context minikube        -Engine minikube       [-Tag TAG] [-SkipBuild]
 #   scripts\k8s.ps1 smoke|status|logs|password|forward|stop -Context CONTEXT [-Port 8080]
+#   scripts\k8s.ps1 observability|grafana-password -Context CONTEXT   (optional stack, see docs/observability.md)
+#   scripts\k8s.ps1 grafana -Context CONTEXT [-Port 3000]
 #   scripts\k8s.ps1 reset  -Context CONTEXT -ConfirmNamespace logistics-demo     (DELETES the database)
 param(
-    [Parameter(Mandatory)][ValidateSet('deploy', 'smoke', 'status', 'logs', 'password', 'forward', 'stop', 'reset')]
+    [Parameter(Mandatory)][ValidateSet('deploy', 'smoke', 'status', 'logs', 'password', 'forward', 'stop', 'reset',
+        'observability', 'grafana', 'grafana-password')]
     [string]$Command,
     [string]$Context,
     [ValidateSet('docker', 'nerdctl', 'minikube')][string]$Engine,
     [string]$Tag,
-    [int]$Port = 8080,
+    [int]$Port,
     [string]$ConfirmNamespace,
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Port) { $Port = if ($Command -eq 'grafana') { 3000 } else { 8080 } }
 Set-Location (Join-Path $PSScriptRoot '..')
 $ns = 'logistics-demo'
 function Assert-Success { if ($LASTEXITCODE -ne 0) { throw "The last command failed with exit code $LASTEXITCODE." } }
@@ -156,6 +160,35 @@ function Invoke-Smoke {
     Write-Host 'KUBERNETES SMOKE PASSED'
 }
 
+function Install-Observability {
+    kubectl @kn get deployment web -o name *> $null
+    if ($LASTEXITCODE -ne 0) { throw "Deploy the app first: scripts\k8s.ps1 deploy -Context $Context ..." }
+    if (kubectl @kn get secret grafana-admin --ignore-not-found -o name) {
+        Write-Host 'Secret grafana-admin already exists. Kept.'
+    }
+    else {
+        @"
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin
+stringData:
+  password: "$(New-Password)"
+"@ | kubectl @kn create -f -
+        Assert-Success
+    }
+    kubectl @k apply -k deploy/observability; Assert-Success
+    foreach ($name in 'otel-collector', 'prometheus', 'jaeger', 'loki', 'grafana') {
+        kubectl @kn rollout status "deployment/$name" --timeout=240s; Assert-Success
+    }
+    # Kept by later "deploy" runs: kubectl apply removes only fields that an earlier apply had set.
+    kubectl @kn set env deployment/web OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 `
+        OTEL_SERVICE_NAME=logistics-tender-demo OTEL_METRIC_EXPORT_INTERVAL=10000
+    Assert-Success
+    kubectl @kn rollout status deployment/web --timeout=180s; Assert-Success
+    Write-Host "Observability stack running. Next: scripts\k8s.ps1 grafana -Context $Context"
+}
+
 switch ($Command) {
     'deploy' {
         if (-not $Engine) { throw '-Engine docker, nerdctl or minikube is required.' }
@@ -178,6 +211,15 @@ switch ($Command) {
     'smoke' { Invoke-Smoke }
     'status' { kubectl @kn get 'pods,svc,pvc,jobs' -o wide }
     'logs' { kubectl @kn logs deployment/web --tail=100 }
+    'observability' { Install-Observability }
+    'grafana-password' {
+        $value = kubectl @kn get secret grafana-admin -o 'jsonpath={.data.password}'; Assert-Success
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value))
+    }
+    'grafana' {
+        Write-Host "Grafana: http://localhost:$Port (Ctrl+C stops it). Prometheus and Jaeger: kubectl port-forward svc/prometheus 9090 or svc/jaeger 16686"
+        kubectl @kn port-forward --address 127.0.0.1 svc/grafana "${Port}:3000"
+    }
     'password' {
         $value = kubectl @kn get secret app-secrets -o 'jsonpath={.data.DemoAuth__Password}'; Assert-Success
         [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value))

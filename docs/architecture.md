@@ -187,9 +187,10 @@ When a component is disposed, it unsubscribes first and then cancels its pending
 
 - **Logs** are structured and carry the trace ID that the response header `X-Correlation-ID` shows. They contain IDs and status names, but no prices, passwords or connection strings.
 - **Health.** `/health/live` checks only the process. `/health/ready` also checks the database and its migrations.
-- **Metrics.** [`WorkflowMetrics`](../src/LogisticsTenderDemo/Services/WorkflowMetrics.cs) counts submitted offers, awards, award conflicts, failed signature requests and duplicate events with the built-in `System.Diagnostics.Metrics`. No exporter is installed.
+- **Metrics.** [`WorkflowMetrics`](../src/LogisticsTenderDemo/Services/WorkflowMetrics.cs) counts submitted offers, awards, award conflicts, signature outcomes, failed signature requests and duplicate events, and measures the provider call. ASP.NET Core, Blazor, Npgsql and the runtime add their own metrics.
+- **Traces.** Each workflow step has a span with its IDs, below the Blazor or HTTP span and above the SQL commands.
 
-To read the counters locally: `dotnet-counters monitor --name LogisticsTenderDemo --counters LogisticsTenderDemo.Workflow`. In production, the OpenTelemetry SDK would export them after `AddMeter(WorkflowMetrics.MeterName)`, next to the metrics of ASP.NET Core and Npgsql. Useful alerts would be a rise in failed signature requests and contracts that stay `SignaturePending` for too long.
+[TelemetrySetup](../src/LogisticsTenderDemo/Observability/TelemetrySetup.cs) registers OpenTelemetry for all three signals and exports over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The optional Compose and Kubernetes stack with collector, Prometheus, Jaeger, Loki, Grafana and alert rules is described in [observability.md](observability.md). Without it, `dotnet-counters monitor --name LogisticsTenderDemo --counters LogisticsTenderDemo.Workflow` still reads the counters.
 
 ## Scaling out
 
@@ -208,6 +209,6 @@ This is a local case study. A production system would need at least:
 - HTTPS, secure cookies, a hardened identity provider with lockout, and encrypted Data Protection keys
 - Managed secrets, database backups with a tested restore, and a database user without schema permissions for the web app
 - An outbox, limited retries, signed webhooks and reconciliation for a real signature provider, plus a legal review
-- Exported logs, metrics and traces with alerts
+- Durable, access-controlled telemetry storage, alert routing to an on-call rotation, and an alert for contracts that stay `SignaturePending` too long
 - Idempotent offer submissions and paging
 - Load tests, an accessibility audit, and a plan for more than one replica

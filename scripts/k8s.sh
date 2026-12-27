@@ -3,6 +3,8 @@
 #   scripts/k8s.sh deploy  --context rancher-desktop --engine docker|nerdctl [--tag TAG] [--skip-build]
 #   scripts/k8s.sh deploy  --context minikube        --engine minikube       [--tag TAG] [--skip-build]
 #   scripts/k8s.sh smoke|status|logs|password|forward|stop --context CONTEXT [--port 8080]
+#   scripts/k8s.sh observability|grafana-password --context CONTEXT   (optional stack, see docs/observability.md)
+#   scripts/k8s.sh grafana --context CONTEXT [--port 3000]
 #   scripts/k8s.sh reset   --context CONTEXT --confirm logistics-demo     (DELETES the database)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +13,7 @@ ns=logistics-demo
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 command="${1:-}"; [ $# -gt 0 ] && shift
-context="" engine="" tag="" port=8080 confirm="" build=yes
+context="" engine="" tag="" port="" confirm="" build=yes
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) build=no; shift; continue ;;
@@ -24,6 +26,8 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
+
+[ -n "$port" ] || { [ "$command" = grafana ] && port=3000 || port=8080; }
 
 # Safety: the context is always explicit, has a known local name, and points to a loopback or private address.
 [ -n "$context" ] || fail "--context is required. The current kubectl context is never used."
@@ -130,6 +134,29 @@ deploy() {
   echo "Deployed. Next: scripts/k8s.sh forward --context $context"
 }
 
+observability() {
+  kn get deployment web -o name >/dev/null 2>&1 || fail "Deploy the app first: scripts/k8s.sh deploy --context $context ..."
+  if kn get secret grafana-admin -o name >/dev/null 2>&1; then
+    echo "Secret grafana-admin already exists. Kept."
+  else
+    kn create -f - <<YAML
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin
+stringData:
+  password: "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+YAML
+  fi
+  k apply -k deploy/observability
+  for name in otel-collector prometheus jaeger loki grafana; do kn rollout status "deployment/$name" --timeout=240s; done
+  # Kept by later "deploy" runs: kubectl apply removes only fields that an earlier apply had set.
+  kn set env deployment/web OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 \
+    OTEL_SERVICE_NAME=logistics-tender-demo OTEL_METRIC_EXPORT_INTERVAL=10000
+  kn rollout status deployment/web --timeout=180s
+  echo "Observability stack running. Next: scripts/k8s.sh grafana --context $context"
+}
+
 # Rancher Desktop's kubectl is a launcher that starts the real kubectl as a child process. On Windows, killing
 # only the launcher would leave the port open, so end the whole process tree.
 stop_forward() {
@@ -167,6 +194,11 @@ case "$command" in
   smoke) smoke ;;
   status) kn get pods,svc,pvc,jobs -o wide ;;
   logs) kn logs deployment/web --tail=100 ;;
+  observability) observability ;;
+  grafana-password) kn get secret grafana-admin -o 'go-template={{index .data "password" | base64decode}}{{"\n"}}' ;;
+  grafana)
+    echo "Grafana: http://localhost:$port (Ctrl+C stops it). Prometheus and Jaeger: kubectl port-forward svc/prometheus 9090 or svc/jaeger 16686"
+    kn port-forward --address 127.0.0.1 svc/grafana "$port:3000" ;;
   password) kn get secret app-secrets -o 'go-template={{index .data "DemoAuth__Password" | base64decode}}{{"\n"}}' ;;
   forward)
     echo "http://localhost:$port (Ctrl+C stops it)"
@@ -185,5 +217,5 @@ case "$command" in
   reset)
     [ "$confirm" = "$ns" ] || fail "This DELETES namespace $ns in '$context' including the database. Add: --confirm $ns"
     k delete namespace "$ns" ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

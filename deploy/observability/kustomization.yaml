@@ -1,0 +1,26 @@
+# Optional observability stack for the local Kubernetes deployment, in the same namespace as the app.
+# Apply it with "scripts/k8s.sh observability": the script also creates the Grafana password and points the
+# web app at the collector. The config files are the same ones that compose.observability.yaml mounts.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: logistics-demo
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: observability
+resources:
+  - k8s/otel-collector.yaml
+  - k8s/prometheus.yaml
+  - k8s/jaeger.yaml
+  - k8s/loki.yaml
+  - k8s/grafana.yaml
+configMapGenerator:
+  - name: otel-collector-config
+    files: [config.yaml=otel-collector.yaml]
+  - name: prometheus-config
+    files: [prometheus.yaml, alerts.yaml]
+  - name: grafana-datasources
+    files: [grafana/provisioning/datasources/datasources.yaml]
+  - name: grafana-dashboard-provider
+    files: [grafana/provisioning/dashboards/dashboards.yaml]
+  - name: grafana-dashboards
+    files: [grafana/dashboards/logistics-workflow.json]

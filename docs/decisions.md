@@ -82,3 +82,9 @@ The original decision below still applies to the default mode. The [optional Key
 
 **Decision.** A tender stays `Open` after its deadline until the buyer closes or awards it. `Tender.AcceptsOffers` is the one rule for domain and page. See [business-workflows.md](business-workflows.md#the-submission-deadline).
 **Consequence.** No background job is needed. Lists show such a tender as `Open` next to its past deadline.
+
+## ADR-13: OpenTelemetry over OTLP, export only when configured
+
+**Decision.** The app registers OpenTelemetry for traces, metrics and logs and exports over OTLP to a collector when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The collector forwards metrics to Prometheus, traces to Jaeger and logs to Loki. The app has no `/metrics` endpoint.
+**Alternatives.** A Prometheus scrape endpoint in the app covers metrics only and needs a pre-release exporter package. Exporting straight to each backend would put three addresses and their failure handling into the app.
+**Consequence.** One protocol and one address for the app, and the backends can change without a code change. The local stack has one more container. Without the variable nothing is exported, so tests and the default Compose stack behave as before. See [observability.md](observability.md).

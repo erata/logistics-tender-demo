@@ -432,9 +432,9 @@ If you use a cloud later: set a budget and an alert **before** creating the firs
 | Health | Should this instance get traffic? | `/health/live`, `/health/ready` |
 | Log | What happened to this contract? | Structured messages with IDs and a trace ID |
 | Metric | Does it happen more often than usual? | `WorkflowMetrics` |
-| Trace | Where was the time spent? | Not exported. ASP.NET Core creates the trace IDs. |
+| Trace | Where was the time spent? | Spans of `WorkflowMetrics.ActivitySource`, Blazor, ASP.NET Core and Npgsql, shown in Jaeger |
 
-The counters have no tags. A tag with a tender ID would create one time series per tender and make the monitoring system slow and expensive. IDs belong in logs.
+All signals leave the process over OTLP when the [observability stack](observability.md) runs. Most counters have no tags. `logistics.signature.events` has one tag, `signature.outcome`, with exactly two values. A tag with a tender ID would create one time series per tender and make the monitoring system slow and expensive. IDs belong on spans and in logs.
 
 **Exercise.** Write a counter for rejected offers with one tag `reason` that can have only two values. Why is this tag acceptable?
 

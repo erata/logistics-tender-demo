@@ -6,6 +6,7 @@ Four ways to run the same application. The recommended one is Docker Compose, se
 |---|---|---|
 | [Docker Compose](#docker-compose) | Docker with Compose v2 | http://localhost:8080 |
 | ↳ [Optional Keycloak override](keycloak.md#start) | Compose v2, `.env.keycloak`, free port 8180 | App on http://localhost:8080, issuer on http://localhost:8180/realms/logistics |
+| ↳ [Optional observability override](observability.md#start) | Compose v2, `.env.observability`, free ports 3000, 9090, 16686 | Grafana on http://localhost:3000 |
 | [Native .NET](#native-net) | .NET SDK 10.0.4xx (10.0.405 or later), Docker for the database | http://localhost:5141 |
 | [Rancher Desktop](#rancher-desktop) | Rancher Desktop with Kubernetes enabled (tested with dockerd) | http://localhost:8080 (port-forward) |
 | [Minikube](#minikube) | Minikube, kubectl, Docker | http://localhost:8080 (port-forward) |
@@ -107,6 +108,8 @@ bash scripts/k8s.sh status   --context rancher-desktop     # pods, services, vol
 bash scripts/k8s.sh logs     --context rancher-desktop
 bash scripts/k8s.sh stop     --context rancher-desktop     # keeps the data
 bash scripts/k8s.sh reset    --context rancher-desktop --confirm logistics-demo   # DELETES the data
+bash scripts/k8s.sh observability --context rancher-desktop  # optional, see observability.md
+bash scripts/k8s.sh grafana       --context rancher-desktop  # http://localhost:3000
 ```
 
 Every `deploy` builds a new image tag, creates the Secret if it is missing, waits for PostgreSQL, runs the migration Job, and only then updates the web app. To redeploy after a code change, run `deploy` again. To go back to an older image, use `--skip-build --tag OLD_TAG`; this does not undo migrations.

@@ -36,7 +36,9 @@ One workflow in order, taken by the browser test from the running application. A
 | Data | EF Core 10, PostgreSQL 17 |
 | Authentication | ASP.NET Core cookies in both modes. Local demo login by default, optional [Keycloak 26.8.3](docs/keycloak.md) with OpenID Connect and Authorization Code Flow with PKCE (S256) |
 | Authorization | Buyer and carrier roles, server-side ownership checks and per-carrier query filters |
+| Observability | OpenTelemetry traces, metrics and logs over OTLP. Optional local stack: OpenTelemetry Collector, Prometheus with alert rules, Jaeger, Loki and a provisioned Grafana dashboard |
 | Tests | xUnit, bUnit, Testcontainers, Playwright |
+| Code quality and security | .NET analyzers (warnings are errors), `dotnet format`, CodeQL, dependency review, Trivy repository and image scans, Dependabot |
 | Delivery | Docker, Docker Compose, Kubernetes manifests with Kustomize, GitHub Actions (CI only, no deployment) |
 
 ## Engineering highlights
@@ -45,6 +47,7 @@ One workflow in order, taken by the browser test from the running application. A
 - **No offer after closing.** A submission takes a shared row lock, so closing waits for it while other submissions continue.
 - **Idempotent signature events.** The event record and the state change commit together. A duplicate waits for the first delivery and is then ignored. → [`ContractService`](src/LogisticsTenderDemo/Services/ContractService.cs)
 - **Honest feedback in the UI.** A saved change is never reported as failed because the read after it failed, and a slow response never replaces a newer one. → [`AppComponent`](src/LogisticsTenderDemo/Components/AppComponent.cs)
+- **Traceable from click to SQL.** OpenTelemetry follows a Blazor click through the workflow span to each SQL command. Log lines carry the trace ID, and business metrics such as award conflicts and duplicate signature events feed a Grafana dashboard and Prometheus alerts. → [Observability](docs/observability.md)
 - **Concurrency tests without luck.** The tests stop operations at defined points and ask PostgreSQL which sessions are blocked, instead of relying on delays. → [`ConcurrencyTests`](tests/LogisticsTenderDemo.IntegrationTests/ConcurrencyTests.cs)
 
 ## Quick start
@@ -73,6 +76,20 @@ docker compose --env-file .env --env-file .env.keycloak -f compose.yaml -f compo
 ```
 
 Wait for the [realm discovery document](http://localhost:8180/realms/logistics/.well-known/openid-configuration) to return JSON. Open [the application](http://localhost:8080/tenders) using `localhost` and your configured `WEB_PORT`, then select **Sign in with Keycloak**. See [Keycloak setup, testing and shutdown](docs/keycloak.md) for the full procedure.
+
+### With observability
+
+Adds an OpenTelemetry Collector, Prometheus, Jaeger, Loki and Grafana with a ready-made dashboard to the default stack.
+
+```bash
+bash scripts/init-env.sh             # PowerShell: .\scripts\init-env.ps1
+bash scripts/init-observability.sh   # PowerShell: .\scripts\init-observability.ps1
+docker compose --env-file .env --env-file .env.observability -f compose.yaml -f compose.observability.yaml up --build -d
+```
+
+Grafana opens on <http://localhost:3000> with the **Logistics Tender Workflow** dashboard, Jaeger on <http://localhost:16686> and Prometheus on <http://localhost:9090>. See [observability](docs/observability.md) for the signals, alerts and the Kubernetes variant.
+
+![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event](docs/images/grafana-dashboard.png)
 
 ## Demo accounts
 
@@ -151,6 +168,8 @@ dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL, nee
 dotnet test tests/LogisticsTenderDemo.E2ETests            # default browser workflow, needs Docker and Google Chrome
 ```
 
+Every pull request also runs CodeQL, a dependency review and Trivy scans of the repository and the image. See [continuous integration](docs/testing.md#continuous-integration).
+
 The [Keycloak browser test](docs/keycloak.md#verify-and-stop) runs only when `KEYCLOAK_TEST_DIR` points to the repository and the seeded Keycloak stack is running. It checks account switching, carrier isolation and logout. See [testing](docs/testing.md) and [recorded results](docs/verification.md).
 
 ## Local deployment options
@@ -168,7 +187,7 @@ Besides Compose, the application runs natively with the .NET SDK, on Rancher Des
 ## Further documentation
 
 - [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [business workflows](docs/business-workflows.md), [concurrency](docs/concurrency.md)
-- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [security](docs/security.md), [Keycloak login](docs/keycloak.md)
+- [Testing](docs/testing.md), [verification](docs/verification.md), [deployment](docs/deployment.md), [observability](docs/observability.md), [security](docs/security.md), [Keycloak login](docs/keycloak.md)
 - [Learning guide](docs/learning-guide.md): the code explained for developers who come from Angular
 
 ## License
