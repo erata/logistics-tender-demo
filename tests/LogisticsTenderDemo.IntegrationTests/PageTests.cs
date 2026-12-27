@@ -6,6 +6,7 @@ using LogisticsTenderDemo.Components.Pages;
 using LogisticsTenderDemo.Components.Shared;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
+using LogisticsTenderDemo.Integrations;
 using LogisticsTenderDemo.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,7 @@ public sealed class PageTests : BunitContext
         _notifier = app.Services.GetRequiredService<TenderChangeNotifier>();
         _notifier.Changed += OnCommitted; // Subscribed before any page, so it also runs before any page reloads.
         Services.AddSingleton(_notifier);
+        Services.AddSingleton(AzureIntegrationStatus.None);
         Services.AddSingleton<TimeProvider>(_clock);
         Services.AddSingleton(app.Create<TenderService>(_tenderDb, _clock));
         Services.AddSingleton<IOfferService>(app.Create<OfferService>(_offerDb, _clock));

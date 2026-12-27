@@ -67,6 +67,13 @@ namespace LogisticsTenderDemo.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ArchiveName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -97,13 +104,19 @@ namespace LogisticsTenderDemo.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OfferId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_Contracts_OfferId");
 
                     b.HasIndex("SignatureRequestId")
                         .IsUnique();
 
+                    b.HasIndex("Status")
+                        .HasDatabaseName("IX_Contracts_NotArchived")
+                        .HasFilter("\"ArchiveName\" IS NULL");
+
                     b.HasIndex("TenderId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_Contracts_TenderId");
 
                     b.ToTable("Contracts", t =>
                         {
@@ -175,7 +188,8 @@ namespace LogisticsTenderDemo.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.HasKey("EventId");
+                    b.HasKey("EventId")
+                        .HasName("PK_ProcessedSignatureEvents");
 
                     b.HasIndex("ContractId");
 

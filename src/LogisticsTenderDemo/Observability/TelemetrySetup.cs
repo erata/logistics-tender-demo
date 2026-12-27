@@ -31,6 +31,10 @@ public static class TelemetrySetup
         var configuration = builder.Configuration;
         var export = IsExportEnabled(configuration);
 
+        // The Azure SDK creates spans for Blob Storage and Service Bus calls only behind this switch. Service Bus
+        // also carries the trace context in each message, so sending and processing an event share one trace.
+        AppContext.SetSwitch("Azure.Experimental.EnableActivitySource", true);
+
         var telemetry = builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
                 .AddService(
@@ -41,6 +45,7 @@ public static class TelemetrySetup
                 ]))
             .WithTracing(tracing => tracing
                 .AddSource(WorkflowMetrics.MeterName)
+                .AddSource("Azure.Messaging.ServiceBus.*", "Azure.Storage.Blobs.*")
                 .AddAspNetCoreInstrumentation(o =>
                 {
                     o.Filter = context => !UntracedPaths.Any(path =>

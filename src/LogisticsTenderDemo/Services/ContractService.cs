@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
+using LogisticsTenderDemo.Integrations;
 using Microsoft.EntityFrameworkCore;
 
 namespace LogisticsTenderDemo.Services;
@@ -11,7 +12,8 @@ public sealed class ContractService(
     TimeProvider clock,
     TenderChangeNotifier notifier,
     WorkflowMetrics metrics,
-    ILogger<ContractService> logger)
+    ILogger<ContractService> logger,
+    SignatureEventQueue? queue = null)
 {
     private const string Conflict = "This contract was changed by someone else. Check its current status before you try again.";
     private const string ProviderActor = "signature-simulator";
@@ -25,7 +27,7 @@ public sealed class ContractService(
             join o in db.Offers on c.OfferId equals o.Id
             where c.Id == id
             select new ContractDto(c.Id, c.TenderId, t.Title, o.CarrierName, o.PriceEur, o.DeliveryDays,
-                c.Status, c.SignatureRequestId, c.SignatureAttempt);
+                c.Status, c.SignatureRequestId, c.SignatureAttempt, c.ArchiveName, c.ArchivedAtUtc);
         return await query.SingleOrDefaultAsync(ct) ?? throw new NotFoundException("The contract was not found.");
     }
 
@@ -167,7 +169,7 @@ public sealed class ContractService(
         var contract = await GetAsync(actor, id, ct);
         if (contract.SignatureRequestId is not { } requestId)
             throw new RuleViolationException("Start the simulated signature first.");
-        return await HandleSignatureEventAsync(new SignatureEvent($"evt-{Guid.CreateVersion7():N}", requestId, outcome), ct);
+        return await DeliverAsync(new SignatureEvent($"evt-{Guid.CreateVersion7():N}", requestId, outcome), ct);
     }
 
     /// <summary>Demo button: delivers the last processed event again to show that nothing changes.</summary>
@@ -180,7 +182,20 @@ public sealed class ContractService(
             .Select(p => new SignatureEvent(p.EventId, p.RequestId, p.Outcome))
             .FirstOrDefaultAsync(ct)
             ?? throw new RuleViolationException("There is no signature event to repeat yet.");
-        return await HandleSignatureEventAsync(last, ct);
+        return await DeliverAsync(last, ct);
+    }
+
+    /// <summary>
+    /// The way a provider event reaches <see cref="HandleSignatureEventAsync"/>: through the Azure Service Bus queue
+    /// when one is configured, otherwise directly. The queue's consumer calls the same method.
+    /// </summary>
+    private async Task<SignatureEventResult> DeliverAsync(SignatureEvent e, CancellationToken ct)
+    {
+        if (queue is null)
+            return await HandleSignatureEventAsync(e, ct);
+        await queue.SendAsync(e, ct);
+        logger.LogInformation("Signature event {EventId} sent to Service Bus", e.EventId);
+        return SignatureEventResult.Queued;
     }
 
     private static SignatureRequest ToRequest(Contract c) => new(c.SignatureRequestId!, c.SignatureIdempotencyKey, c.Id);

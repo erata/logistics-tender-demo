@@ -32,7 +32,7 @@ public class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
 
     public IDbContextFactory<AppDbContext> Db => Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
-    public async Task InitializeAsync()
+    public virtual async Task InitializeAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         await _postgres.StartAsync(timeout.Token);
@@ -47,10 +47,13 @@ public class PostgresApp : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("DemoAuth:Password", Password);
     }
 
-    async Task IAsyncLifetime.DisposeAsync()
+    async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
+
+    public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Creates a service with the app's own dependencies, except for the ones given here.</summary>

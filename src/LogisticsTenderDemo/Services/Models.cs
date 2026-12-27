@@ -16,7 +16,8 @@ public sealed record OfferDto(
 
 public sealed record ContractDto(
     Guid Id, Guid TenderId, string TenderTitle, string CarrierName, decimal PriceEur, int DeliveryDays,
-    ContractStatus Status, string? SignatureRequestId, int SignatureAttempt);
+    ContractStatus Status, string? SignatureRequestId, int SignatureAttempt,
+    string? ArchiveName = null, DateTimeOffset? ArchivedAtUtc = null);
 
 public sealed record AuditDto(long Id, string? FromStatus, string ToStatus, string Actor, DateTimeOffset AtUtc);
 
@@ -27,7 +28,8 @@ public sealed record DashboardDto(
 
 public enum OfferSort { Price, DeliveryTime }
 
-public enum SignatureEventResult { Applied, Duplicate }
+/// <summary>Queued: sent to Azure Service Bus, so the outcome is not known yet. See docs/azure.md.</summary>
+public enum SignatureEventResult { Applied, Duplicate, Queued }
 
 // Input: mutable classes, because EditForm binds to their properties. The attributes give fast feedback
 // in the browser form; the domain checks the same rules again and has the final word.

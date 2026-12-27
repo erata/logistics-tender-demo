@@ -5,6 +5,7 @@ using LogisticsTenderDemo.Auth;
 using LogisticsTenderDemo.Components;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
+using LogisticsTenderDemo.Integrations;
 using LogisticsTenderDemo.Observability;
 using LogisticsTenderDemo.Operations;
 using LogisticsTenderDemo.Services;
@@ -50,6 +51,13 @@ builder.Services.AddSingleton<ISignatureProvider, FakeSignatureProvider>();
 builder.Services.AddScoped<TenderService>();
 builder.Services.AddScoped<IOfferService, OfferService>();
 builder.Services.AddScoped<ContractService>();
+
+// Optional Azure Blob Storage archive and Azure Service Bus queue, locally on Azurite and the Service Bus emulator.
+// The one-shot commands (migrate, smoke) use the direct path, so they work without these services.
+if (Commands.IsCommand(args))
+    builder.Services.AddSingleton(AzureIntegrationStatus.None);
+else
+    builder.AddAzureIntegrations();
 
 var login = LoginMode.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(login);

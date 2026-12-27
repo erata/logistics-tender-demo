@@ -60,6 +60,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(c => c.Id).ValueGeneratedNever();
             e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.SignatureRequestId).HasMaxLength(64);
+            e.Property(c => c.ArchiveName).HasMaxLength(Contract.ArchiveNameMaxLength);
+            // The archive worker looks for signed contracts without an archive copy.
+            e.HasIndex(c => c.Status).HasFilter("\"ArchiveName\" IS NULL").HasDatabaseName("IX_Contracts_NotArchived");
             e.Property(c => c.Version).IsRowVersion();
             e.Ignore(c => c.SignatureIdempotencyKey);
             e.HasOne<Tender>().WithMany().HasForeignKey(c => c.TenderId).OnDelete(DeleteBehavior.Restrict);
