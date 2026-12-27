@@ -5,6 +5,7 @@ using LogisticsTenderDemo.Auth;
 using LogisticsTenderDemo.Components;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
+using LogisticsTenderDemo.Observability;
 using LogisticsTenderDemo.Operations;
 using LogisticsTenderDemo.Services;
 using Microsoft.AspNetCore.Antiforgery;
@@ -20,6 +21,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Every log line written during a request carries its TraceId, the same value as X-Correlation-ID below.
 builder.Logging.Configure(o => o.ActivityTrackingOptions = ActivityTrackingOptions.TraceId);
+
+// Traces, metrics and logs with OpenTelemetry. Exported only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+// One-shot commands such as the container health probe run every few seconds and would only add noise.
+if (!Commands.IsCommand(args))
+    builder.AddAppTelemetry();
 
 // A factory, not a scoped DbContext: an Interactive Server scope lives as long as the circuit (maybe hours),
 // and a DbContext is neither thread-safe nor meant to live that long. Services create one per operation.
@@ -39,6 +45,7 @@ builder.Services.AddDbContextFactory<AppDbContext>((services, options) =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TenderChangeNotifier>();
 builder.Services.AddSingleton<WorkflowMetrics>();
+builder.Services.AddHostedService<WorkflowMetricsInitializer>();
 builder.Services.AddSingleton<ISignatureProvider, FakeSignatureProvider>();
 builder.Services.AddScoped<TenderService>();
 builder.Services.AddScoped<IOfferService, OfferService>();

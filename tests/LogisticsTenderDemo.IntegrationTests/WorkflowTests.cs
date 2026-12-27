@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using LogisticsTenderDemo.Core;
@@ -157,8 +158,10 @@ public class WorkflowTests(PostgresApp app)
             if (instrument.Meter.Name == WorkflowMetrics.MeterName)
                 l.EnableMeasurementEvents(instrument);
         };
-        listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
-            counts.AddOrUpdate(instrument.Name, value, (_, sum) => sum + value));
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            counts.AddOrUpdate(NameWithTags(instrument, tags), value, (_, sum) => sum + value));
+        listener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
+            counts.AddOrUpdate(NameWithTags(instrument, tags), 1, (_, sum) => sum + 1));
         listener.Start();
 
         var id = await app.PendingContractAsync(); // One offer, one award.
@@ -168,8 +171,40 @@ public class WorkflowTests(PostgresApp app)
         Assert.Equal(1, counts["logistics.offers.submitted"]);
         Assert.Equal(1, counts["logistics.tenders.awarded"]);
         Assert.Equal(1, counts["logistics.signature.duplicate_events"]);
+        Assert.Equal(1, counts["logistics.signature.events[signature.outcome=Completed]"]);
+        Assert.Equal(1, counts["logistics.signature.request.duration[signature.result=sent]"]);
         Assert.False(counts.ContainsKey("logistics.tenders.award_conflicts"));
     }
+
+    [Fact]
+    public async Task Workflow_steps_are_traced_with_their_ids()
+    {
+        var spans = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == WorkflowMetrics.MeterName,
+            Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = spans.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var id = await app.PendingContractAsync();
+        await app.Async<ContractService>(s => s.SimulateResultAsync(Buyer, id, SignatureOutcome.Completed, default));
+        await app.Async<ContractService>(s => s.ReplayLastEventAsync(Buyer, id, default));
+
+        // Other tests in the collection may run their own workflow, so look only at this contract's spans.
+        var send = Assert.Single(spans, a => a.OperationName == "signature.send" && Equals(a.GetTagItem("contract.id"), id));
+        var events = spans.Where(a => a.OperationName == "signature.event"
+            && Equals(a.GetTagItem("signature.request_id"), send.GetTagItem("signature.request_id"))).ToList();
+        Assert.Equal(2, events.Count);
+        Assert.Equal(true, events[1].GetTagItem("signature.duplicate"));
+        Assert.Contains(spans, a => a.OperationName == "tender.award" && a.Status != ActivityStatusCode.Error);
+        Assert.Contains(spans, a => a.OperationName == "offer.submit" && a.GetTagItem("offer.id") is Guid);
+    }
+
+    private static string NameWithTags(Instrument instrument, ReadOnlySpan<KeyValuePair<string, object?>> tags) =>
+        tags.IsEmpty ? instrument.Name
+            : $"{instrument.Name}[{string.Join(",", tags.ToArray().Select(t => $"{t.Key}={t.Value}"))}]";
 
     private Task<ContractDto> GetAsync(Guid id) =>
         app.Async<ContractService, ContractDto>(s => s.GetAsync(Buyer, id, default));

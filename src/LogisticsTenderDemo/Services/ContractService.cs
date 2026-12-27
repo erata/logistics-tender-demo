@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
 using Microsoft.EntityFrameworkCore;
@@ -118,6 +119,10 @@ public sealed class ContractService(
     /// </summary>
     public async Task<SignatureEventResult> HandleSignatureEventAsync(SignatureEvent e, CancellationToken ct)
     {
+        using var activity = WorkflowMetrics.StartActivity("signature.event");
+        activity?.SetTag("signature.request_id", e.RequestId);
+        activity?.SetTag("signature.event_id", e.EventId);
+        activity?.SetTag("signature.outcome", e.Outcome.ToString());
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
@@ -136,6 +141,7 @@ public sealed class ContractService(
                 throw new ConflictException("This event ID was already used with different content.");
             logger.LogInformation("Signature event {EventId} ignored as a duplicate", e.EventId);
             metrics.DuplicateSignatureEvents.Add(1);
+            activity?.SetTag("signature.duplicate", true);
             return SignatureEventResult.Duplicate;
         }
 
@@ -147,6 +153,8 @@ public sealed class ContractService(
         var from = await SaveTransitionAsync(
             db, contract, c => c.ApplySignatureResult(e.RequestId, e.Outcome), ProviderActor, ct);
         await transaction.CommitAsync(ct);
+        activity?.SetTag("contract.id", contract.Id);
+        metrics.SignatureEvents.Add(1, new KeyValuePair<string, object?>("signature.outcome", e.Outcome.ToString()));
         AnnounceTransition(contract, from);
         return SignatureEventResult.Applied;
     }
@@ -183,18 +191,30 @@ public sealed class ContractService(
 
     private async Task SendAsync(SignatureRequest request, CancellationToken ct)
     {
+        // A span of its own, so a trace shows how long the provider took apart from the database work.
+        using var activity = WorkflowMetrics.StartActivity("signature.send");
+        activity?.SetTag("contract.id", request.ContractId);
+        activity?.SetTag("signature.request_id", request.RequestId);
+        var started = clock.GetTimestamp();
         try
         {
             await signatureProvider.SubmitAsync(request, ct);
+            RecordDuration("sent");
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            RecordDuration("failed");
+            activity?.AddException(ex);
+            activity?.SetStatus(ActivityStatusCode.Error, "Signature provider unavailable");
             logger.LogError(ex, "Signature request {RequestId} for contract {ContractId} could not be sent",
                 request.RequestId, request.ContractId);
             metrics.SignatureRequestFailures.Add(1);
             throw new ProviderUnavailableException(
                 "The signature request is saved, but it could not be sent to the provider. Use \"Send request again\".", ex);
         }
+
+        void RecordDuration(string result) => metrics.SignatureRequestDuration.Record(
+            clock.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("signature.result", result));
     }
 
     /// <summary>

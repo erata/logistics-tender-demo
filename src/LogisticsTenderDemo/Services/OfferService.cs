@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,8 @@ public sealed class OfferService(
     public async Task<Guid> SubmitAsync(Actor actor, Guid tenderId, OfferInput input, CancellationToken ct)
     {
         var carrierName = actor.RequireCarrier();
+        using var activity = WorkflowMetrics.StartActivity("offer.submit");
+        activity?.SetTag("tender.id", tenderId);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
@@ -57,6 +60,7 @@ public sealed class OfferService(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
+        activity?.SetTag("offer.id", offer.Id);
         logger.LogInformation("Offer {OfferId} submitted for tender {TenderId}", offer.Id, tenderId);
         metrics.OffersSubmitted.Add(1);
         notifier.Publish(tenderId);
@@ -66,10 +70,13 @@ public sealed class OfferService(
     public async Task AwardAsync(Actor actor, Guid offerId, CancellationToken ct)
     {
         actor.RequireBuyer();
+        using var activity = WorkflowMetrics.StartActivity("tender.award");
+        activity?.SetTag("offer.id", offerId);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var offer = await db.Offers.SingleOrDefaultAsync(o => o.Id == offerId, ct)
             ?? throw new NotFoundException("The offer was not found.");
         var tender = await db.Tenders.SingleAsync(t => t.Id == offer.TenderId, ct);
+        activity?.SetTag("tender.id", tender.Id);
 
         var from = tender.Status;
         try
@@ -88,6 +95,7 @@ public sealed class OfferService(
         catch (ConflictException)
         {
             metrics.AwardConflicts.Add(1);
+            activity?.SetStatus(ActivityStatusCode.Error, "Award conflict");
             throw;
         }
 
