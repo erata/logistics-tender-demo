@@ -53,8 +53,11 @@ services:
     environment:
       ACCEPT_EULA: ${ACCEPT_EULA:?Read the license terms in docs/azure.md, then set ACCEPT_EULA=Y in .env.azure}
       MSSQL_SA_PASSWORD: ${SERVICEBUS_SQL_PASSWORD:?Create .env.azure first, see scripts/init-azure}
+      # The free Developer edition: licensed for development and testing, not for production.
+      MSSQL_PID: Developer
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # sqlservr carries the file capability NET_BIND_SERVICE and does not start without it.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
 
 volumes:

@@ -13,8 +13,12 @@ Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/azure-lo
 | Bicep 0.50.24 `lint`, `build` and `build-params` | No warnings or errors |
 | `docker compose ... -f compose.azure.yaml config` | Renders, with a placeholder for `ACCEPT_EULA` |
 | Trivy 0.77.0, repository | No high or critical findings |
+| Service Bus tests with `SERVICEBUS_EMULATOR_ACCEPT_EULA=Y`, after the owner accepted the [licenses](azure.md#license-terms) | 2 passed: a duplicate delivery is applied once, an unknown request is dead-lettered |
+| Compose with `compose.azure.yaml` in a separate Compose project | All containers up. In Chrome: new tender, offer, award, contract, *Simulate success*. The event went through the queue (`Applied`), the page switched to *Signed* by itself, and the archive link appeared about one second later. *Repeat last event* was completed as `Duplicate`. The archive copy downloaded as JSON for the buyer, `401` without sign-in. The smoke command's contract was archived by the worker as well. |
 
-Not done: the Service Bus emulator and SQL Server were not started, because that requires accepting their licenses (see [azure.md](azure.md#license-terms)). The two Service Bus tests and the full Compose overlay are therefore unverified. The Bicep templates were not deployed to a subscription.
+Found and fixed during this check: SQL Server did not start with `cap_drop: ALL`, because `sqlservr` needs `NET_BIND_SERVICE`. On this machine Hyper-V reserves 5300 and 5672, so the emulator ports were moved to 15300 and 15672 through `.env` variables.
+
+Not done: the Bicep templates were not deployed to a subscription.
 
 ## Observability and security scans, 2026-12-27
 

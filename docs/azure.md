@@ -45,7 +45,9 @@ docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.
 |---|---|---|
 | `azurite` | 10000 (`AZURITE_BLOB_PORT`) | Blob endpoint. [Azure Storage Explorer](https://learn.microsoft.com/azure/storage/storage-explorer/vs-azure-tools-storage-manage-with-storage-explorer) connects with *Local storage emulator*. |
 | `servicebus` | 5672 (AMQP), 5300 (health) | Service Bus emulator. Its queues come from [servicebus-config.json](../deploy/azure-local/servicebus-config.json). |
-| `servicebus-sql` | none | Storage of the emulator. |
+| `servicebus-sql` | none | Storage of the emulator, SQL Server Developer edition (`MSSQL_PID=Developer`). |
+
+The app reaches the emulators inside the Compose network, so the host ports are only for your own tools. On Windows, Hyper-V often reserves port ranges that contain 5300 and 5672 (`netsh interface ipv4 show excludedportrange protocol=tcp`). The container then starts, but the port cannot be reached from the host. Set `SERVICEBUS_PORT=15672` and `SERVICEBUS_ADMIN_PORT=15300` in `.env` in that case. The emulator retries until SQL Server is ready, so warnings in the first minute of the web log are expected.
 
 ### License terms
 
@@ -54,7 +56,14 @@ Azurite is MIT-licensed. The Service Bus emulator and the SQL Server image it ne
 - [Service Bus emulator license](https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt)
 - [SQL Server container image license](https://go.microsoft.com/fwlink/?linkid=857698)
 
-The scripts never set the variable for you. `.env.azure` contains it as a comment, and Compose refuses to start until it is set. CI renders the Compose file with a placeholder but starts neither emulator.
+In short, both allow development and testing only, not production. They forbid redistributing the software, and SQL Server forbids publishing benchmark results without Microsoft's approval. Both send usage data to Microsoft.
+
+The acceptance is personal: whoever runs the emulators accepts the terms. That is why:
+
+- The scripts never set the variable for you. `.env.azure` contains it as a comment, and Compose refuses to start until it is set.
+- `.env.azure` is ignored by git, so your acceptance is never committed and does not apply to anyone who clones the repository.
+- The repository contains no emulator or SQL Server files, only image names. Each machine pulls the images from Microsoft's registry.
+- CI renders the Compose file with a placeholder but starts neither emulator.
 
 ### Limits of the emulators
 
