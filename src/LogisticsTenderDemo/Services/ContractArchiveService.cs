@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using LogisticsTenderDemo.Core;
 using LogisticsTenderDemo.Data;
@@ -76,11 +77,19 @@ public sealed class ContractArchiveService(
 
         var name = archive.NameFor(id);
         var now = clock.GetUtcNow();
-        await archive.StoreAsync(name, BinaryData.FromObjectAsJson(await BuildDocumentAsync(db, contract, now, ct), Json), ct);
+        try
+        {
+            await archive.StoreAsync(name, BinaryData.FromObjectAsJson(await BuildDocumentAsync(db, contract, now, ct), Json), ct);
 
-        // Written after the upload: a crash in between repeats the upload, which keeps the first copy.
-        contract.RecordArchive(name, now);
-        await db.SaveOrConflictAsync("The contract was archived at the same time.", ct);
+            // Written after the upload: a crash in between repeats the upload, which keeps the first copy.
+            contract.RecordArchive(name, now);
+            await db.SaveOrConflictAsync("The contract was archived at the same time.", ct);
+        }
+        catch (Exception) when (activity is not null)
+        {
+            activity.SetStatus(ActivityStatusCode.Error, "Archive failed");
+            throw;
+        }
 
         activity?.SetTag("archive.name", name);
         metrics.ContractsArchived.Add(1);

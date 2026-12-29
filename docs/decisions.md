@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Short records: context, decision, consequence. The scope is a local case study with few users. [architecture.md](architecture.md) shows how the parts work together.
+Short records: context, decision, consequence. The scope is a local case study with few users, with optional Azure services. [architecture.md](architecture.md) shows how the parts work together.
 
 ## ADR-1: Interactive Server, enabled per page
 

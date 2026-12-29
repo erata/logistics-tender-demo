@@ -58,6 +58,9 @@ ASP.NET Core, Blazor, `HttpClient` and Npgsql create their spans automatically. 
 | `tender.award` | `offer.id`, `tender.id` | Another change won the race (award conflict) |
 | `signature.send` | `contract.id`, `signature.request_id` | The provider could not be reached |
 | `signature.event` | `signature.request_id`, `signature.event_id`, `signature.outcome`, `contract.id`, `signature.duplicate` | The request fails |
+| `contract.archive` | `contract.id`, `archive.name` | The upload or the save fails ([Azure](azure.md)) |
+
+With [Azure configured](azure.md), the Azure SDK adds spans for each Blob Storage request and each Service Bus send and receive.
 
 In Interactive Server mode a button click travels over the existing WebSocket, not as a new HTTP request. Its trace therefore starts with the Blazor event span (`Event onclick -> ...`), not with an HTTP span.
 
@@ -74,6 +77,9 @@ Prometheus names, as the collector writes them:
 | `logistics_signature_duplicate_events_total` | Counter | | Repeated provider events that changed nothing |
 | `logistics_signature_request_failures_total` | Counter | | Requests that could not be sent |
 | `logistics_signature_request_duration_seconds` | Histogram | `signature_result` | Duration of the provider call: `sent` or `failed` |
+| `logistics_contracts_archived_total` | Counter | | Signed contracts copied to the [archive](azure.md) |
+| `logistics_contracts_archive_failures_total` | Counter | | Archive attempts that failed and will be retried |
+| `logistics_signature_queue_messages_total` | Counter | `message_result` | Service Bus messages: `applied`, `duplicate`, `retried` or `dead_lettered` |
 | `http_server_request_duration_seconds` | Histogram | `http_route`, `http_response_status_code`, ... | Built into ASP.NET Core |
 | `aspnetcore_components_circuit_active` | Gauge | | Open Blazor circuits, each holding server memory |
 | `db_client_operation_duration_seconds`, `db_client_connection_count` | Histogram, gauge | | Npgsql commands and connection pool |

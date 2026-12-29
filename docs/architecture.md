@@ -216,7 +216,7 @@ Data Protection keys are already in the database, so every replica could read th
 This is a local case study. A production system would need at least:
 
 - HTTPS, secure cookies, a hardened identity provider with lockout, and encrypted Data Protection keys
-- Managed secrets, database backups with a tested restore, and a database user without schema permissions for the web app
+- Database backups with a tested restore and a database user without schema permissions for the web app. The [Azure templates](azure.md#deploy-to-azure) already keep secrets in Key Vault and use a managed identity, but still use public endpoints instead of private networking.
 - An outbox, limited retries, signed webhooks and reconciliation for a real signature provider, plus a legal review
 - Durable, access-controlled telemetry storage, alert routing to an on-call rotation, and an alert for contracts that stay `SignaturePending` too long
 - Idempotent offer submissions and paging

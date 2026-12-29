@@ -4,7 +4,7 @@ A standalone case study in logistics procurement built with .NET 10, Blazor Inte
 
 Buyers compare carrier offers and select a winner. The project demonstrates how concurrent award attempts are handled and how duplicate events from a simulated signature provider are processed safely.
 
-This is an independent fictional application designed for local use. All business data is synthetic, and electronic signatures are simulated.
+This is an independent fictional application designed for local use, with optional Azure services that also run locally in emulators. All business data is synthetic, and electronic signatures are simulated.
 
 ## Business workflow
 
@@ -13,6 +13,7 @@ This is an independent fictional application designed for local use. All busines
 3. The buyer compares offers by price or delivery time and awards exactly one.
 4. The buyer turns the winning offer into a contract, approves it and starts a simulated signature.
 5. The provider reports success or failure. A failed signature can be retried, and a repeated event changes nothing.
+6. With [Azure configured](docs/azure.md), the signed contract is archived to Blob Storage and provider events travel through a Service Bus queue. Without it, steps 1 to 5 work the same.
 
 Tender and contract detail pages refresh automatically when another user changes the same tender or contract. Reload the dashboard and tender list to see changes. See [business rules and permissions](docs/business-workflows.md).
 
@@ -143,6 +144,8 @@ flowchart TD
     Services --> EF["EF Core"]
     Services --> Signature["Simulated signature"]
     EF --> DB[(PostgreSQL)]
+    Services -. "optional" .-> Blob[(Azure Blob Storage<br/>contract archive)]
+    Services -. "optional" .-> Bus[[Azure Service Bus<br/>signature events]]
 ```
 
 **Authentication** identifies the user through the demo form or Keycloak. **Authorization** determines what that user may do and which records they can see. For example, both carriers can open the same tender, but each sees only its own offers.
@@ -157,6 +160,7 @@ Explore the [access checks](docs/security.md), [Keycloak sign-in sequence](docs/
 | [Web host](src/LogisticsTenderDemo) | How do Blazor pages, API routes, application services and EF Core work together? |
 | [Tests](tests) | Which rules can be checked in memory and which require PostgreSQL or Chrome? |
 | [Scripts](scripts) and [Kubernetes manifests](deploy/k8s/base) | How do I start, migrate and verify a local deployment? |
+| [Integrations](src/LogisticsTenderDemo/Integrations) and [Bicep templates](deploy/azure) | How does the app use Blob Storage and Service Bus, and how would it run in Azure? |
 
 See the [folder guide](docs/architecture.md#repository-layout), [comparison with Clean Architecture](docs/architecture.md#how-this-compares-with-clean-architecture) and [worked example of changing an award rule](docs/architecture.md#changing-an-award-rule).
 
@@ -169,6 +173,7 @@ See the [folder guide](docs/architecture.md#repository-layout), [comparison with
 | `IDbContextFactory`, one context per operation | A circuit lives too long for a scoped `DbContext` | Services load their data again |
 | PostgreSQL-specific concurrency | Row locks coordinate writes and a unique index prevents two winners | Bound to PostgreSQL |
 | Signature request saved before the provider call | A failed call can be repeated with the same key | The user must press a button; there is no outbox |
+| Azure services behind configuration, emulators locally | The same code runs on a laptop, in tests and in Azure | The Service Bus emulator needs a license acceptance and its tests are opt-in |
 
 The full records with alternatives: [docs/decisions.md](docs/decisions.md).
 
@@ -178,9 +183,11 @@ Use the .NET SDK specified in [global.json](global.json). Run the first command 
 
 ```bash
 dotnet test tests/LogisticsTenderDemo.Tests               # domain and components, no Docker
-dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL, needs Docker
+dotnet test tests/LogisticsTenderDemo.IntegrationTests    # real PostgreSQL and Azurite, needs Docker
 dotnet test tests/LogisticsTenderDemo.E2ETests            # default browser workflow, needs Docker and Google Chrome
 ```
+
+Two Service Bus tests start the emulator only after you accept its license with `SERVICEBUS_EMULATOR_ACCEPT_EULA=Y`; otherwise they are skipped. See [Azure tests](docs/azure.md#tests).
 
 Every pull request also runs CodeQL, a dependency review and Trivy scans of the repository and the image. See [continuous integration](docs/testing.md#continuous-integration).
 
@@ -188,14 +195,14 @@ The [Keycloak browser test](docs/keycloak.md#verify-and-stop) runs only when `KE
 
 ## Local deployment options
 
-Besides Compose, the application runs natively with the .NET SDK, on Rancher Desktop and on Minikube. Commands and troubleshooting: [docs/deployment.md](docs/deployment.md).
+Besides Compose, the application runs natively with the .NET SDK, on Rancher Desktop and on Minikube. Commands and troubleshooting: [docs/deployment.md](docs/deployment.md). Bicep templates for Azure Container Apps and the steps to deploy them are in [docs/azure.md](docs/azure.md#deploy-to-azure); they have not been deployed as part of this repository.
 
 ## Known limitations
 
-- Local use only. Both modes use HTTP and fixed accounts. The default login shares one password. The optional Keycloak realm runs in development mode. This is not production-grade security.
+- Built for local use. Both modes use HTTP and fixed accounts. The default login shares one password. The optional Keycloak realm runs in development mode. This is not production-grade security.
 - One web replica. [Scaling out](docs/architecture.md#scaling-out) needs session affinity and a distributed change notification.
 - If the connection breaks exactly during a commit, the result is unknown to the application. The UI says so and reloads, but offer submissions have no idempotency key. See [docs/concurrency.md](docs/concurrency.md#what-is-not-covered).
-- Signatures are simulated and have no legal effect. The database holds [workflow history](docs/business-workflows.md#document-archiving), with no signed file or external archive.
+- Signatures are simulated and have no legal effect. The optional [archive](docs/business-workflows.md#document-archiving) stores a JSON copy of each signed contract, not a signed document, and has no retention policy.
 - Lists have no paging.
 
 ## Further documentation

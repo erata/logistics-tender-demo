@@ -4,7 +4,7 @@ For the owner, before the repository or a new version becomes public.
 
 ## Secrets and privacy
 
-- [ ] `git status --ignored` shows `.env` and `.env.keycloak` as ignored, and `git ls-files` lists neither.
+- [ ] `git status --ignored` shows `.env`, `.env.keycloak`, `.env.observability` and `.env.azure` as ignored, and `git ls-files` lists none of them. No committed file sets `ACCEPT_EULA=Y`.
 - [ ] Review the branches and tags that will be visible. Push only the intended refs and avoid `git push --mirror`.
 - [ ] Search the files **and the whole history** for secrets, for example with a local run of `gitleaks git`. Report findings without printing the values. Do not rewrite history without the owner's approval.
 - [ ] No real companies, people, internal URLs, machine names or absolute personal paths in files, commit messages and screenshots.
@@ -14,7 +14,7 @@ For the owner, before the repository or a new version becomes public.
 ## Dependencies and licenses
 
 - [ ] `dotnet list LogisticsTenderDemo.slnx package --vulnerable --include-transitive` reports nothing.
-- [ ] The licenses of all NuGet packages and base images are reviewed.
+- [ ] The licenses of all NuGet packages and base images are reviewed. The Service Bus emulator and SQL Server images are referenced, not included; their [license terms](azure.md#license-terms) are linked and accepted by each user.
 - [ ] The [MIT license](../LICENSE) is still the one the owner wants, and the copyright line is correct.
 
 ## Reproducibility and claims
