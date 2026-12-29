@@ -56,7 +56,8 @@ public partial class ArchiveTests(AzureApp app)
         await archive.StoreAsync(name, BinaryData.FromString("""{"copy":2}"""), default);
 
         await using var stored = (await archive.OpenReadAsync(name, default))!;
-        Assert.Equal("""{"copy":1}""", await new StreamReader(stored).ReadToEndAsync());
+        using var reader = new StreamReader(stored);
+        Assert.Equal("""{"copy":1}""", await reader.ReadToEndAsync());
     }
 
     [Fact]
@@ -107,13 +108,14 @@ public partial class ArchiveTests(AzureApp app)
     {
         var client = NewClient();
         var token = Token().Match(await client.GetStringAsync("/login")).Groups[1].Value;
-        using var response = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["_handler"] = "login",
             ["__RequestVerificationToken"] = token,
             ["Input.UserName"] = actor.UserName,
             ["Input.Password"] = Password
-        }));
+        });
+        using var response = await client.PostAsync("/login", form);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         return client;
     }

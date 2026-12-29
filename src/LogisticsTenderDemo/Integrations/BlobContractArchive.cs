@@ -66,14 +66,17 @@ public sealed class BlobContractArchive(BlobServiceClient service, string contai
     /// </summary>
     private async Task EnsureContainerAsync(CancellationToken ct)
     {
-        if (_containerReady)
+        // Double-checked: callers that waited for the lock see that the first caller has finished.
+        if (Volatile.Read(ref _containerReady))
             return;
         await _containerLock.WaitAsync(ct);
         try
         {
-            if (!_containerReady && !await _container.ExistsAsync(ct))
+            if (Volatile.Read(ref _containerReady))
+                return;
+            if (!await _container.ExistsAsync(ct))
                 await _container.CreateIfNotExistsAsync(cancellationToken: ct);
-            _containerReady = true;
+            Volatile.Write(ref _containerReady, true);
         }
         finally
         {

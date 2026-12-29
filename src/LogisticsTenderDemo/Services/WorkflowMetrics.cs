@@ -72,7 +72,8 @@ public sealed class WorkflowMetrics
             SignatureEvents.Add(0, new KeyValuePair<string, object?>("signature.outcome", outcome));
         ContractsArchived.Add(0);
         ArchiveFailures.Add(0);
-        foreach (var result in (string[])["applied", "duplicate", "retried", "dead_lettered"])
+        string[] queueResults = ["applied", "duplicate", "retried", "dead_lettered"];
+        foreach (var result in queueResults)
             SignatureQueueMessages.Add(0, new KeyValuePair<string, object?>("message.result", result));
     }
 
