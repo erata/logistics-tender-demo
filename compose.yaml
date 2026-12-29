@@ -14,7 +14,7 @@ x-app: &app
 
 services:
   db:
-    image: postgres:17.12
+    image: postgres:19.0
     environment:
       POSTGRES_USER: logistics
       POSTGRES_DB: logistics
