@@ -75,4 +75,4 @@ The browser test writes the pictures of the README when `SCREENSHOT_DIR` is set 
 SCREENSHOT_DIR="$PWD/docs/images" dotnet test tests/LogisticsTenderDemo.E2ETests
 ```
 
-It saves six pictures along the workflow. Chrome starts with an English UI so date fields look the same on every machine. Before each picture, the test removes elements that browser extensions or local filtering software add outside `<body>`.
+It saves six pictures along the workflow. The pictures of the Grafana dashboard and of the Azure path (`contract-archived.png`, `archive-copy.png`, `jaeger-queue-trace.png`) were taken by hand from the running Compose stacks, following [observability.md](observability.md) and [azure.md](azure.md#what-you-see), with the same synthetic data. Chrome starts with an English UI so date fields look the same on every machine. Before each picture, the test removes elements that browser extensions or local filtering software add outside `<body>`.

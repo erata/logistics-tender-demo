@@ -23,7 +23,7 @@ For the owner, before the repository or a new version becomes public.
 - [ ] `docs/verification.md` is updated for the released commit, including what was *not* tested.
 - [ ] Simulated signatures, demo login and local-only limits are clearly labelled.
 - [ ] No claim of affiliation, production readiness or invented metrics.
-- [ ] Screenshots come from the browser test ([testing.md](testing.md#screenshots)) and show only synthetic data.
+- [ ] Screenshots come from the browser test or the documented manual steps ([testing.md](testing.md#screenshots)) and show only synthetic data, no local paths, passwords or browser extensions.
 
 ## Approval
 

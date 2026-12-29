@@ -104,7 +104,9 @@ bash scripts/init-azure.sh   # PowerShell: .\scripts\init-azure.ps1
 docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.azure.yaml up --build -d
 ```
 
-Sign a contract and an archive copy appears on its page within seconds. See [Azure](docs/azure.md) for the configuration, the tests and the Bicep deployment.
+Sign a contract: the event goes through the Service Bus queue, the page switches to *Signed* by itself, and an archive copy in Blob Storage appears within seconds. See [Azure](docs/azure.md) for the configuration, the tests and the Bicep deployment.
+
+![A signed contract whose event was sent to Azure Service Bus, with a link to its archive copy in Azure Blob Storage](docs/images/contract-archived.png)
 
 ## Demo accounts
 

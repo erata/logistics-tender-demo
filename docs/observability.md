@@ -46,6 +46,8 @@ Click through the [workflow](business-workflows.md) once. The dashboard updates 
 
 The response header `X-Correlation-ID` contains the same trace ID, so a support request can be matched to its trace.
 
+With the [Azure overlay](azure.md#what-you-see) running too, the same click continues through Service Bus: the trace contains the send, the receive and the `signature.event` span that the consumer creates.
+
 ## Signals
 
 ### Traces
