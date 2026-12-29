@@ -47,3 +47,53 @@ jobs:
         run: kubectl kustomize deploy/k8s/base > /dev/null
       - name: Shell scripts parse
         run: for script in scripts/*.sh; do bash -n "$script"; done
+
+  observability-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collector configuration is valid
+        run: >
+          docker run --rm -v "$PWD/deploy/observability/otel-collector.yaml:/config.yaml:ro"
+          otel/opentelemetry-collector-contrib:0.167.0 validate --config=/config.yaml
+      - name: Prometheus configuration and alert rules are valid
+        run: >
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/observability:/etc/prometheus:ro"
+          prom/prometheus:v3.17.0 check config /etc/prometheus/prometheus.yaml
+      - name: Grafana dashboard is valid JSON
+        run: jq empty deploy/observability/grafana/dashboards/*.json
+      - name: Compose overlay and Kubernetes manifests render
+        run: |
+          bash scripts/init-env.sh
+          bash scripts/init-observability.sh
+          docker compose --env-file .env --env-file .env.observability -f compose.yaml -f compose.observability.yaml config --quiet
+          kubectl kustomize deploy/observability > /dev/null
+
+  azure-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bicep templates lint and build
+        run: |
+          az bicep install
+          az bicep lint --file deploy/azure/main.bicep
+          az bicep build --file deploy/azure/main.bicep --stdout > /dev/null
+      - name: Parameter file builds
+        env:
+          # Placeholders that only satisfy the length checks; nothing is deployed.
+          POSTGRES_ADMIN_PASSWORD: ci-placeholder-0123456789
+          DEMO_PASSWORD: ci-placeholder-0123
+        run: az bicep build-params --file deploy/azure/main.bicepparam --stdout > /dev/null
+      - name: Service Bus emulator configuration is valid JSON
+        run: jq empty deploy/azure-local/servicebus-config.json
+      - name: Compose overlay renders
+        # Rendering starts no containers. The emulator licenses are not accepted here: ACCEPT_EULA only gets a
+        # placeholder so the required-variable check passes.
+        env:
+          ACCEPT_EULA: not-accepted-in-ci
+        run: |
+          bash scripts/init-env.sh
+          bash scripts/init-azure.sh
+          docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.azure.yaml config --quiet

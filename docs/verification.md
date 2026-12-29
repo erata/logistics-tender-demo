@@ -1,5 +1,42 @@
 # Verification
 
+## Azure integrations, 2026-12-27
+
+Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/azure-local`, before GitHub-hosted CI ran it.
+
+| Check | Result |
+|---|---|
+| `dotnet format --verify-no-changes`, Release build | No changes, 0 warnings |
+| `dotnet test -c Release` | 62 unit/component, 49 integration and the default Chrome workflow passed. The two Service Bus tests and the Keycloak test were skipped as intended. |
+| Archive tests against Azurite 3.38.0 (Testcontainers) | Archived once, never overwritten, retried after a failed upload, readable by buyer and winning carrier only, `401` for anonymous requests |
+| `dotnet ef migrations has-pending-model-changes` | No pending changes |
+| Bicep 0.50.24 `lint`, `build` and `build-params` | No warnings or errors |
+| `docker compose ... -f compose.azure.yaml config` | Renders, with a placeholder for `ACCEPT_EULA` |
+| Trivy 0.77.0, repository | No high or critical findings |
+| Service Bus tests with `SERVICEBUS_EMULATOR_ACCEPT_EULA=Y`, after the owner accepted the [licenses](azure.md#license-terms) | 2 passed: a duplicate delivery is applied once, an unknown request is dead-lettered |
+| Compose with `compose.azure.yaml` in a separate Compose project | All containers up. In Chrome: new tender, offer, award, contract, *Simulate success*. The event went through the queue (`Applied`), the page switched to *Signed* by itself, and the archive link appeared about one second later. *Repeat last event* was completed as `Duplicate`. The archive copy downloaded as JSON for the buyer, `401` without sign-in. The smoke command's contract was archived by the worker as well. |
+
+Found and fixed during this check: SQL Server did not start with `cap_drop: ALL`, because `sqlservr` needs `NET_BIND_SERVICE`. On this machine Hyper-V reserves 5300 and 5672, so the emulator ports were moved to 15300 and 15672 through `.env` variables.
+
+Not done: the Bicep templates were not deployed to a subscription.
+
+## Observability and security scans, 2026-12-27
+
+Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/observability-and-quality`, before GitHub-hosted CI ran it.
+
+| Check | Result |
+|---|---|
+| Release build with `AnalysisLevel=latest-recommended`, `dotnet format --verify-no-changes` | 0 warnings, no changes |
+| Locked restore, Release build, `dotnet test -c Release` on the final code | 61 unit/component, 45 integration and the default Chrome workflow passed. The Keycloak test was skipped as intended. The new integration test checks the workflow spans, the existing one the new metrics. |
+| Compose with `compose.observability.yaml` in a separate Compose project | All seven containers up with read-only root file systems. One browser workflow in Chrome produced metrics in Prometheus, traces in Jaeger and logs in Loki. In Grafana, a Loki log line opened its Jaeger trace: Blazor click, `signature.event` span, SQL commands. |
+| `scripts/compose-smoke.ps1` | Passed, including the restart with a read-only PostgreSQL root file system |
+| Minikube (separate profile, docker driver) | `k8s.ps1 deploy`, `k8s.sh observability`, a second `deploy` that kept the `OTEL_*` variables, and `k8s.ps1 smoke` passed. All observability pods ran without restarts, Prometheus loaded the six alert rules and received the app's metrics. The profile was deleted afterwards. |
+| `otelcol-contrib validate`, `promtool check config`, `promtool check rules` | Valid, no deprecation warnings |
+| Trivy 0.77.0, repository (vulnerabilities, secrets, misconfiguration) | No high or critical findings after the PostgreSQL container got a read-only root file system |
+| Trivy 0.77.0, application image, fixed vulnerabilities only | No high or critical findings |
+
+Not done locally: the CodeQL and dependency-review jobs, which run only on GitHub.
+
 ## Optional Keycloak profile, 2026-12-17
 
 The local working tree passed locked restore, Release build (zero warnings), formatting and the NuGet audit. A separate Compose project ran Keycloak 26.8.3, the web host and a seeded PostgreSQL database. With `KEYCLOAK_TEST_DIR` enabled, `dotnet test -c Release --no-build` passed **107 tests** (61 unit/component, 44 integration, 2 Chrome workflows), with zero skips.
@@ -90,5 +127,5 @@ The database outage was repeated for the current version. The Kubernetes checks 
 
 - No load test, no accessibility audit with a screen reader, no test in Firefox or Safari.
 - No test with two web replicas. One replica is a decision, see [ADR-8](decisions.md#adr-8-local-kubernetes-with-one-web-replica).
-- The metrics were checked by a test, but not with `dotnet-counters` or an exporter.
+- The metrics were checked by a test and through the OpenTelemetry stack, but not with `dotnet-counters`.
 - Rendering of the Mermaid diagrams on GitHub was not verified during the local review.

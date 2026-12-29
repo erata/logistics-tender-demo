@@ -22,11 +22,13 @@ src/
     Api/                               Read-only HTTP endpoints and error responses
     Auth/                              Demo accounts, optional Keycloak login, conversion from claims to Actor
     Services/                          Use cases, DTOs, provider adapter and notifications
+    Integrations/                      Azure Blob Storage archive and Service Bus queue (optional)
     Data/
       Migrations/                      EF Core schema history and model snapshot
       AppDbContext.cs                  Entity mappings, indexes and constraints
       DbContextExtensions.cs           Visibility queries and conflict handling
       DemoData.cs                      Synthetic seed data
+    Observability/                     OpenTelemetry registration
     Operations/                        Command-line tasks and database readiness
     Properties/                        Local launch profiles
     wwwroot/                           Static assets
@@ -37,6 +39,9 @@ tests/
 scripts/                               Local setup, deployment and smoke checks
 deploy/k8s/base/                       Infrastructure, migration job and web manifests
 deploy/keycloak/                       Realm import for the optional Keycloak login
+deploy/observability/                  Collector, Prometheus, Grafana and their Kubernetes manifests
+deploy/azure-local/                    Queue definition for the Service Bus emulator
+deploy/azure/                          Bicep templates for Azure Container Apps
 .github/workflows/                     CI checks
 docs/                                  Decisions, workflows and verification evidence
 ```
@@ -187,9 +192,14 @@ When a component is disposed, it unsubscribes first and then cancels its pending
 
 - **Logs** are structured and carry the trace ID that the response header `X-Correlation-ID` shows. They contain IDs and status names, but no prices, passwords or connection strings.
 - **Health.** `/health/live` checks only the process. `/health/ready` also checks the database and its migrations.
-- **Metrics.** [`WorkflowMetrics`](../src/LogisticsTenderDemo/Services/WorkflowMetrics.cs) counts submitted offers, awards, award conflicts, failed signature requests and duplicate events with the built-in `System.Diagnostics.Metrics`. No exporter is installed.
+- **Metrics.** [`WorkflowMetrics`](../src/LogisticsTenderDemo/Services/WorkflowMetrics.cs) counts submitted offers, awards, award conflicts, signature outcomes, failed signature requests and duplicate events, and measures the provider call. ASP.NET Core, Blazor, Npgsql and the runtime add their own metrics.
+- **Traces.** Each workflow step has a span with its IDs, below the Blazor or HTTP span and above the SQL commands.
 
-To read the counters locally: `dotnet-counters monitor --name LogisticsTenderDemo --counters LogisticsTenderDemo.Workflow`. In production, the OpenTelemetry SDK would export them after `AddMeter(WorkflowMetrics.MeterName)`, next to the metrics of ASP.NET Core and Npgsql. Useful alerts would be a rise in failed signature requests and contracts that stay `SignaturePending` for too long.
+[TelemetrySetup](../src/LogisticsTenderDemo/Observability/TelemetrySetup.cs) registers OpenTelemetry for all three signals and exports over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The optional Compose and Kubernetes stack with collector, Prometheus, Jaeger, Loki, Grafana and alert rules is described in [observability.md](observability.md). Without it, `dotnet-counters monitor --name LogisticsTenderDemo --counters LogisticsTenderDemo.Workflow` still reads the counters.
+
+## Azure integrations
+
+Two optional adapters in [Integrations](../src/LogisticsTenderDemo/Integrations) connect the workflow to Azure. `BlobContractArchive` stores archive copies, and `ContractArchiveService` with its worker decides what to archive. `SignatureEventQueue` and `SignatureEventConsumer` carry signature events through Service Bus to the existing `ContractService.HandleSignatureEventAsync`. Services do not know whether a queue is in between. Each adapter is registered only when its setting is present, locally with emulators and in Azure with a managed identity. See [azure.md](azure.md) and [ADR-14](decisions.md#adr-14-azure-services-behind-configuration-emulators-locally).
 
 ## Scaling out
 
@@ -206,8 +216,8 @@ Data Protection keys are already in the database, so every replica could read th
 This is a local case study. A production system would need at least:
 
 - HTTPS, secure cookies, a hardened identity provider with lockout, and encrypted Data Protection keys
-- Managed secrets, database backups with a tested restore, and a database user without schema permissions for the web app
+- Database backups with a tested restore and a database user without schema permissions for the web app. The [Azure templates](azure.md#deploy-to-azure) already keep secrets in Key Vault and use a managed identity, but still use public endpoints instead of private networking.
 - An outbox, limited retries, signed webhooks and reconciliation for a real signature provider, plus a legal review
-- Exported logs, metrics and traces with alerts
+- Durable, access-controlled telemetry storage, alert routing to an on-call rotation, and an alert for contracts that stay `SignaturePending` too long
 - Idempotent offer submissions and paging
 - Load tests, an accessibility audit, and a plan for more than one replica

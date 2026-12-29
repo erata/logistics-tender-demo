@@ -1,6 +1,7 @@
 @inherits AppComponent
 @inject ContractService Contracts
 @inject TenderChangeNotifier Notifier
+@inject AzureIntegrationStatus Azure
 
 <ErrorMessage Message="@ActionError" />
 @if (_message is not null)
@@ -32,6 +33,25 @@ else
         <dd><span class="badge @_contract.Status.ToString().ToLowerInvariant()">@StatusText(_contract.Status)</span></dd>
         <dt>Signature attempts</dt>
         <dd>@_contract.SignatureAttempt</dd>
+        @if (_contract.Status == ContractStatus.Signed)
+        {
+            <dt>Archive</dt>
+            <dd>
+                @if (_contract.ArchiveName is not null)
+                {
+                    <a href="/api/contracts/@_contract.Id/archive" download>Archive copy</a>
+                    <span> in Azure Blob Storage, @_contract.ArchivedAtUtc?.ToString("yyyy-MM-dd HH:mm:ss") UTC</span>
+                }
+                else if (Azure.ArchiveEnabled)
+                {
+                    <span role="status">Waiting for the archive…</span>
+                }
+                else
+                {
+                    <span>Not configured</span>
+                }
+            </dd>
+        }
     </dl>
 
     <AuthorizeView Roles="@Roles.Buyer">
@@ -105,8 +125,16 @@ else
     private Task StartAsync() =>
         ChangeAndReloadAsync((actor, ct) => Contracts.StartSignatureAsync(actor, ContractId, ct));
 
-    private Task SimulateAsync(SignatureOutcome outcome) =>
-        ChangeAndReloadAsync((actor, ct) => Contracts.SimulateResultAsync(actor, ContractId, outcome, ct));
+    private async Task SimulateAsync(SignatureOutcome outcome)
+    {
+        var result = SignatureEventResult.Applied;
+        if (await ChangeAndReloadAsync(async (actor, ct) =>
+                result = await Contracts.SimulateResultAsync(actor, ContractId, outcome, ct))
+            && result == SignatureEventResult.Queued)
+        {
+            _message = "Event sent to Azure Service Bus. The page updates when it has been processed.";
+        }
+    }
 
     private async Task ResubmitAsync()
     {
@@ -120,9 +148,12 @@ else
         if (await ChangeAndReloadAsync(async (actor, ct) =>
                 result = await Contracts.ReplayLastEventAsync(actor, ContractId, ct)))
         {
-            _message = result == SignatureEventResult.Duplicate
-                ? "Duplicate event ignored. Status and history did not change."
-                : "Event applied.";
+            _message = result switch
+            {
+                SignatureEventResult.Duplicate => "Duplicate event ignored. Status and history did not change.",
+                SignatureEventResult.Queued => "The same event was sent to Azure Service Bus again. Its consumer will ignore it as a duplicate.",
+                _ => "Event applied."
+            };
         }
     }
 

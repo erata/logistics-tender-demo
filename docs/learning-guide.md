@@ -13,7 +13,7 @@ Read these files first:
 5. [`Contract.cs`](../src/LogisticsTenderDemo.Core/Contract.cs): the state machine
 6. [`Program.cs`](../src/LogisticsTenderDemo/Program.cs): how everything is connected
 
-Contents: [1 Render modes](#1-render-modes) · [2 Components](#2-components-and-lifecycle) · [3 One click, end to end](#3-one-click-end-to-end) · [4 DI, circuit and DbContext](#4-di-lifetime-circuit-and-dbcontext) · [5 Angular and Blazor](#5-angular-and-blazor) · [6 Domain](#6-domain-rules-and-state-machines) · [7 Concurrency](#7-transactions-and-concurrency) · [8 Adapter and idempotency](#8-adapter-and-idempotency) · [9 EF Core](#9-ef-core-tracking-and-projection) · [10 Security](#10-security) · [11 .NET versions](#11-net-6-to-net-10) · [12 Docker](#12-docker-and-compose) · [13 Kubernetes](#13-kubernetes) · [14 Cloud](#14-why-there-is-no-cloud-deployment) · [15 Service design](#15-application-services) · [16 Testing](#16-unit-tests-and-integration-tests) · [17 Monitoring](#17-monitoring) · [18 Debugging exercises](#18-debugging-exercises) · [19 Self-check](#19-self-check)
+Contents: [1 Render modes](#1-render-modes) · [2 Components](#2-components-and-lifecycle) · [3 One click, end to end](#3-one-click-end-to-end) · [4 DI, circuit and DbContext](#4-di-lifetime-circuit-and-dbcontext) · [5 Angular and Blazor](#5-angular-and-blazor) · [6 Domain](#6-domain-rules-and-state-machines) · [7 Concurrency](#7-transactions-and-concurrency) · [8 Adapter and idempotency](#8-adapter-and-idempotency) · [9 EF Core](#9-ef-core-tracking-and-projection) · [10 Security](#10-security) · [11 .NET versions](#11-net-6-to-net-10) · [12 Docker](#12-docker-and-compose) · [13 Kubernetes](#13-kubernetes) · [14 Cloud](#14-azure-locally-and-in-the-cloud) · [15 Service design](#15-application-services) · [16 Testing](#16-unit-tests-and-integration-tests) · [17 Monitoring](#17-monitoring) · [18 Debugging exercises](#18-debugging-exercises) · [19 Self-check](#19-self-check)
 
 ---
 
@@ -269,6 +269,8 @@ What if step 2 fails? `SendAsync` logs the cause and throws a `ProviderUnavailab
 | Known ID, different content | Conflict |
 | New ID, old request | Rejected |
 
+**Through a queue.** With Service Bus configured, the button puts the event on a queue instead of calling the handler. [`SignatureEventConsumer`](../src/LogisticsTenderDemo/Integrations/SignatureEventConsumer.cs) passes it to the same `HandleSignatureEventAsync`, so the table above still decides. Service Bus also delivers at least once: a duplicate is completed without effect, a rejected event goes to the dead-letter queue, and an unexpected error abandons the message for another try.
+
 **Fake and real.** The fake never times out, sends no network traffic, and is triggered by a button. A real integration also needs webhook signature checks, timeouts with limited retries, an outbox so that "saved but not sent" repairs itself, a reconciliation job for lost events, and legal and privacy review. Nothing here is a legally valid signature.
 
 **Exercise.** Write a second adapter that throws in half of all calls and register it in `Program.cs`. Use the app until a call fails, and recover with *Send request again*.
@@ -389,13 +391,22 @@ Docs: [.NET 10](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-10/over
 
 **Exercise.** Run `kubectl --context rancher-desktop -n logistics-demo delete pod db-0` while the app is open. Watch the pods, `/health/live` and `/health/ready`. Which pod restarts and which one only becomes "not ready"? Is the data still there?
 
-## 14. Why there is no cloud deployment
+## 14. Azure, locally and in the cloud
 
-Everything in this case study works on one machine. A cloud cluster would add cost, credentials and cleanup work, but would show nothing new about the workflow.
+**Problem.** Cloud services are hard to develop against: every test needs an account, costs money and leaves resources behind.
 
-If you use a cloud later: set a budget and an alert **before** creating the first resource, put everything in one resource group, and delete the group after the exercise. Alerts arrive with a delay and usually do not stop anything. Typical forgotten costs are load balancers, disks, public IP addresses and logs.
+**Here.** Two workflow steps use Azure services, and both run on one machine with emulators ([azure.md](azure.md)):
 
-**Exercise.** List the resources a cloud version would need: cluster, database, registry, load balancer, certificate, log storage. Look up the monthly price of each in a price calculator, without creating anything.
+- [`BlobContractArchive`](../src/LogisticsTenderDemo/Integrations/BlobContractArchive.cs) stores a copy of each signed contract. Azurite plays Blob Storage.
+- [`SignatureEventQueue`](../src/LogisticsTenderDemo/Integrations/SignatureEventQueue.cs) and [`SignatureEventConsumer`](../src/LogisticsTenderDemo/Integrations/SignatureEventConsumer.cs) carry provider events through a queue. The Service Bus emulator plays Service Bus.
+
+[`AzureIntegrations`](../src/LogisticsTenderDemo/Integrations/AzureIntegrations.cs) registers each adapter only when its setting exists. A connection string points to an emulator; an endpoint without a key makes `DefaultAzureCredential` sign in, in Azure with a managed identity. The services never see the difference. If you know Angular, think of an `InjectionToken` that is provided only in some environments.
+
+**Trade-off.** Emulators are not Azure. Azurite accepts a development key, while the real storage account accepts only Azure AD, so a missing role assignment shows up only in Azure. Keep the [Bicep templates](../deploy/azure) next to the code so the roles are reviewed with it.
+
+**Before you deploy.** Set a budget and an alert **before** creating the first resource, put everything in one resource group, and delete the group after the exercise. Alerts arrive with a delay and do not stop anything. Typical forgotten costs are databases, logs and public IP addresses.
+
+**Exercise.** Start the stack from [azure.md](azure.md#local-emulators), sign a contract and open the archive copy in Azure Storage Explorer. Then look up the monthly price of every resource in [main.bicep](../deploy/azure/main.bicep) in the Azure pricing calculator, without creating anything.
 
 ## 15. Application services
 
@@ -418,6 +429,7 @@ If you use a cloud later: set a budget and an alert **before** creating the firs
 | Does the database really refuse it? | Integration test | `ConcurrencyTests` |
 | What does the user see when part of it fails? | bUnit on real services | `PageTests` |
 | Do browser, cookie and circuit work together? | Browser test | `TenderToSignatureTests` |
+| Does it work against the cloud service's API? | Integration test with an emulator | `ArchiveTests` (Azurite), `ServiceBusTests` |
 
 **Controlling time.** Asynchronous tests need a decision about *when* something happens. `TaskCompletionSource` lets a test complete request 2 before request 1 (`OfferList_shows_the_newest_of_two_overlapping_refreshes`). `Task.Delay` only makes that likely. See [testing.md](testing.md) for the database version of this idea.
 
@@ -432,9 +444,9 @@ If you use a cloud later: set a budget and an alert **before** creating the firs
 | Health | Should this instance get traffic? | `/health/live`, `/health/ready` |
 | Log | What happened to this contract? | Structured messages with IDs and a trace ID |
 | Metric | Does it happen more often than usual? | `WorkflowMetrics` |
-| Trace | Where was the time spent? | Not exported. ASP.NET Core creates the trace IDs. |
+| Trace | Where was the time spent? | Spans of `WorkflowMetrics.ActivitySource`, Blazor, ASP.NET Core and Npgsql, shown in Jaeger |
 
-The counters have no tags. A tag with a tender ID would create one time series per tender and make the monitoring system slow and expensive. IDs belong in logs.
+All signals leave the process over OTLP when the [observability stack](observability.md) runs. Most counters have no tags. `logistics.signature.events` has one tag, `signature.outcome`, with exactly two values. `logistics.signature.queue.messages` has `message.result` with four. A tag with a tender ID would create one time series per tender and make the monitoring system slow and expensive. IDs belong on spans and in logs.
 
 **Exercise.** Write a counter for rejected offers with one tag `reason` that can have only two values. Why is this tag acceptable?
 
@@ -456,6 +468,9 @@ Work on a branch, and undo the change afterwards.
 
 **5. The silent page.** Remove `notifier.Publish(tenderId)` from `ContractService.CreateDraftAsync`. Open one tender in two browsers and create the contract in the first. What does the second one offer, and what happens on a click?
 <details><summary>Hint</summary>The data stays correct because of a unique index. Only the page is wrong until the click.</details>
+
+**6. The second copy.** In `BlobContractArchive.StoreAsync`, remove the `IfNoneMatch = ETag.All` condition. Run `ArchiveTests`. Which test fails, and why could a repeated archive run change a signed contract's copy without it?
+<details><summary>Hint</summary><code>Archive_copy_is_never_overwritten</code>. Without the condition an upload replaces an existing blob. The worker uploads before it saves the name, so a crash in between leads to a second upload.</details>
 
 ## 19. Self-check
 

@@ -1,0 +1,58 @@
+# Alert rules, visible under Alerts in Prometheus and Grafana. There is no Alertmanager in this local stack,
+# so nobody is notified. The thresholds suit a demo with few users, not a production service.
+groups:
+  - name: logistics-tender-demo
+    rules:
+      - alert: NoTelemetryFromApp
+        # target_info exists while the app sends metrics. The collector drops it 5 minutes after the last export.
+        expr: absent(target_info{job="logistics-tender-demo"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The web app has not sent metrics for more than 5 minutes.
+          description: Check "docker compose ps web" and OTEL_EXPORTER_OTLP_ENDPOINT. See docs/observability.md.
+
+      - alert: CollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot reach the OpenTelemetry Collector.
+
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="logistics-tender-demo", http_response_status_code=~"5.."}[5m]))
+            / sum(rate(http_server_request_duration_seconds_count{job="logistics-tender-demo"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of HTTP requests fail with a 5xx status.
+          description: Find the failing route in the dashboard, then the trace in Jaeger.
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="logistics-tender-demo"}[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The 95th percentile of HTTP request duration is above one second.
+
+      - alert: SignatureProviderUnavailable
+        expr: increase(logistics_signature_request_failures_total{job="logistics-tender-demo"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Signature requests could not be sent to the provider.
+          description: The contracts stay SignaturePending and can be sent again. See docs/business-workflows.md.
+
+      - alert: FrequentAwardConflicts
+        expr: increase(logistics_tenders_award_conflicts_total{job="logistics-tender-demo"}[15m]) > 5
+        labels:
+          severity: info
+        annotations:
+          summary: Several buyers tried to award the same tenders at the same time.
+          description: Expected now and then. Many conflicts point to a UI that shows stale data.

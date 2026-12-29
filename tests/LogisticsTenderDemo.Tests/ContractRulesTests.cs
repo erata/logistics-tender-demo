@@ -16,6 +16,22 @@ public class ContractRulesTests
     }
 
     [Fact]
+    public void Only_a_signed_contract_is_archived_and_only_once()
+    {
+        var contract = NewContract();
+        Assert.Throws<RuleViolationException>(() => contract.RecordArchive("contracts/a.json", Now));
+
+        contract.Approve();
+        contract.StartSignature("req-1");
+        contract.ApplySignatureResult("req-1", SignatureOutcome.Completed);
+        contract.RecordArchive(" contracts/a.json ", Now.AddHours(2));
+
+        Assert.Equal("contracts/a.json", contract.ArchiveName);
+        Assert.Equal(Now.AddHours(2), contract.ArchivedAtUtc);
+        Assert.Throws<RuleViolationException>(() => contract.RecordArchive("contracts/b.json", Now));
+    }
+
+    [Fact]
     public void Contract_needs_the_winning_offer()
     {
         var tender = Tender.Create(Guid.NewGuid(), "Paper rolls", "Oslo", "Turin", Now.AddDays(5), Now);

@@ -1,0 +1,64 @@
+# OpenTelemetry Collector: one OTLP endpoint for the app, three backends behind it.
+# The same file runs in Compose and in Kubernetes because the service names are the same in both.
+#   metrics -> Prometheus exporter on :8889, scraped by Prometheus
+#   traces  -> Jaeger over OTLP
+#   logs    -> Loki over OTLP/HTTP
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Refuses data before the container runs out of memory, instead of being killed by the OOM killer.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Series of a stopped process disappear after this time, which the "no telemetry" alert relies on.
+    metric_expiration: 5m
+  # Batching happens in the exporters' sending queue, which replaces the deprecated batch processor.
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+    sending_queue:
+      batch: {}
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    sending_queue:
+      batch: {}
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_grpc/jaeger]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]

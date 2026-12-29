@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LogisticsTenderDemo.Auth;
+using Microsoft.AspNetCore.Http.Metadata;
 using LogisticsTenderDemo.Services;
 
 namespace LogisticsTenderDemo.Api;
@@ -24,5 +25,24 @@ public static class TenderApi
                 TypedResults.Ok(await offers.ListAsync(user.ToActor(), id, sort, ct)))
             .WithName("ListOffers")
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // The archive copy of a signed contract, read from Azure Blob Storage. Same visibility as the contract page.
+        app.MapGet("/api/contracts/{id:guid}/archive", async (
+                Guid id, ClaimsPrincipal user, IServiceProvider services, CancellationToken ct) =>
+            {
+                var archive = services.GetService<ContractArchiveService>();
+                var document = archive is null ? null : await archive.OpenAsync(user.ToActor(), id, ct);
+                return document is null
+                    ? Results.NotFound()
+                    : Results.Stream(document, "application/json", $"contract-{id:D}.json");
+            })
+            .WithTags("Contracts").WithName("GetContractArchive").RequireAuthorization()
+            // A file result is not recognized as an API result, so say it: 401 instead of a redirect to /login.
+            .WithMetadata(new ApiEndpoint())
+            .Produces(StatusCodes.Status200OK, contentType: "application/json")
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    private sealed class ApiEndpoint : IDisableCookieRedirectMetadata;
 }

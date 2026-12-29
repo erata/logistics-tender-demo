@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Short records: context, decision, consequence. The scope is a local case study with few users. [architecture.md](architecture.md) shows how the parts work together.
+Short records: context, decision, consequence. The scope is a local case study with few users, with optional Azure services. [architecture.md](architecture.md) shows how the parts work together.
 
 ## ADR-1: Interactive Server, enabled per page
 
@@ -82,3 +82,15 @@ The original decision below still applies to the default mode. The [optional Key
 
 **Decision.** A tender stays `Open` after its deadline until the buyer closes or awards it. `Tender.AcceptsOffers` is the one rule for domain and page. See [business-workflows.md](business-workflows.md#the-submission-deadline).
 **Consequence.** No background job is needed. Lists show such a tender as `Open` next to its past deadline.
+
+## ADR-13: OpenTelemetry over OTLP, export only when configured
+
+**Decision.** The app registers OpenTelemetry for traces, metrics and logs and exports over OTLP to a collector when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The collector forwards metrics to Prometheus, traces to Jaeger and logs to Loki. The app has no `/metrics` endpoint.
+**Alternatives.** A Prometheus scrape endpoint in the app covers metrics only and needs a pre-release exporter package. Exporting straight to each backend would put three addresses and their failure handling into the app.
+**Consequence.** One protocol and one address for the app, and the backends can change without a code change. The local stack has one more container. Without the variable nothing is exported, so tests and the default Compose stack behave as before. See [observability.md](observability.md).
+
+## ADR-14: Azure services behind configuration, emulators locally
+
+**Decision.** Signed contracts are archived to Azure Blob Storage and signature events can go through an Azure Service Bus queue. Both are switched on by configuration only: a connection string to Azurite and the Service Bus emulator locally, an endpoint with a managed identity in Azure. The archive is written by a background worker after the signature, create-only, and its blob name is then saved on the contract.
+**Alternatives.** Uploading inside the signature transaction is impossible, because a blob cannot join it, and would make the signature depend on storage. An outbox table would give exactly-once handover to the queue, but is more code than this demo needs; the queue path relies on the existing idempotent handler instead. A file-system archive or an in-process channel would hide the behaviour of the real services.
+**Consequence.** The same code runs against emulators and Azure, and the tests use Azurite through Testcontainers. Without configuration the app behaves as before. A contract can be signed and not yet archived for up to one worker interval, which the contract page shows. The Service Bus emulator needs a license acceptance, so its tests are opt-in. See [azure.md](azure.md).

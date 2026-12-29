@@ -1,0 +1,64 @@
+# Optional local Azure services. Add it to compose.yaml (and, if you like, to compose.observability.yaml):
+#   docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.azure.yaml up --build -d
+#   Azurite                 -> Azure Blob Storage: archive copies of signed contracts
+#   Service Bus emulator    -> Azure Service Bus: queue "signature-events" for provider events
+# The app uses the same code as in Azure. Only the configuration differs: connection strings here, endpoints
+# and a managed identity in Azure. Every port is bound to loopback. See docs/azure.md.
+services:
+  web:
+    environment:
+      # Azurite's well-known development account, reached at http://azurite:10000 instead of localhost.
+      Azure__Blob__ConnectionString: "UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite"
+      Azure__Blob__ArchiveInterval: "00:00:30"
+      # The emulator's fixed development key. UseDevelopmentEmulator switches to plain AMQP on port 5672.
+      Azure__ServiceBus__ConnectionString: "Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
+    depends_on:
+      azurite:
+        condition: service_started
+      servicebus:
+        condition: service_started
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    # Blob service only. --skipApiVersionCheck lets a newer SDK talk to this Azurite version.
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data", "--skipApiVersionCheck"]
+    volumes:
+      - azurite-data:/data
+    ports:
+      # For Azure Storage Explorer on the host: "Local storage emulator" with default ports.
+      - "127.0.0.1:${AZURITE_BLOB_PORT:-10000}:10000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  servicebus:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+    environment:
+      SQL_SERVER: servicebus-sql
+      MSSQL_SA_PASSWORD: ${SERVICEBUS_SQL_PASSWORD:?Create .env.azure first, see scripts/init-azure}
+      ACCEPT_EULA: ${ACCEPT_EULA:?Read the license terms in docs/azure.md, then set ACCEPT_EULA=Y in .env.azure}
+    volumes:
+      # Queues are defined here and created at startup. The emulator keeps no messages across restarts.
+      - ./deploy/azure-local/servicebus-config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+    ports:
+      - "127.0.0.1:${SERVICEBUS_PORT:-5672}:5672"
+      - "127.0.0.1:${SERVICEBUS_ADMIN_PORT:-5300}:5300"
+    depends_on: [servicebus-sql]
+
+  # Storage of the Service Bus emulator. Nothing else uses it.
+  servicebus-sql:
+    image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA:?Read the license terms in docs/azure.md, then set ACCEPT_EULA=Y in .env.azure}
+      MSSQL_SA_PASSWORD: ${SERVICEBUS_SQL_PASSWORD:?Create .env.azure first, see scripts/init-azure}
+      # The free Developer edition: licensed for development and testing, not for production.
+      MSSQL_PID: Developer
+    cap_drop: [ALL]
+    # sqlservr carries the file capability NET_BIND_SERVICE and does not start without it.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  azurite-data:
