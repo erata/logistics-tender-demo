@@ -505,6 +505,336 @@
     },
     {
       "type": "row",
+      "title": "Azure integrations (counts in the selected time range, zero when Azure is not configured)",
+      "id": 23,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Contracts archived",
+      "description": "Signed contracts copied to Azure Blob Storage.",
+      "id": 24,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(logistics_contracts_archived_total{job=\"logistics-tender-demo\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Archive failures",
+      "description": "Archive attempts that failed. The worker retries them on its next run.",
+      "id": 25,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(logistics_contracts_archive_failures_total{job=\"logistics-tender-demo\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Queue messages applied",
+      "description": "Signature events from Azure Service Bus that changed a contract.",
+      "id": 26,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(logistics_signature_queue_messages_total{job=\"logistics-tender-demo\",message_result=\"applied\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Dead-lettered messages",
+      "description": "Signature events moved to the dead-letter queue: a rule violation or an unreadable message. Inspect them with the Service Bus tools.",
+      "id": 27,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(logistics_signature_queue_messages_total{job=\"logistics-tender-demo\",message_result=\"dead_lettered\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Contract archive per minute",
+      "description": "",
+      "id": 28,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(logistics_contracts_archived_total{job=\"logistics-tender-demo\"}[$__rate_interval])) * 60",
+          "legendFormat": "archived"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(logistics_contracts_archive_failures_total{job=\"logistics-tender-demo\"}[$__rate_interval])) * 60",
+          "legendFormat": "failed"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Service Bus messages per minute by result",
+      "description": "applied: changed a contract; duplicate: already applied; retried: abandoned for another delivery; dead_lettered: moved to the dead-letter queue.",
+      "id": 29,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (message_result) (rate(logistics_signature_queue_messages_total{job=\"logistics-tender-demo\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{message_result}}"
+        }
+      ]
+    },
+    {
+      "type": "row",
       "title": "HTTP and Blazor",
       "id": 10,
       "collapsed": false,
@@ -512,7 +842,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 26
       },
       "panels": []
     },
@@ -529,7 +859,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 14
+        "y": 27
       },
       "fieldConfig": {
         "defaults": {
@@ -583,7 +913,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 14
+        "y": 27
       },
       "fieldConfig": {
         "defaults": {
@@ -637,7 +967,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 14
+        "y": 27
       },
       "fieldConfig": {
         "defaults": {
@@ -691,7 +1021,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 22
+        "y": 35
       },
       "fieldConfig": {
         "defaults": {
@@ -763,7 +1093,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 22
+        "y": 35
       },
       "fieldConfig": {
         "defaults": {
@@ -822,7 +1152,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 30
+        "y": 43
       },
       "panels": []
     },
@@ -839,7 +1169,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 31
+        "y": 44
       },
       "fieldConfig": {
         "defaults": {
@@ -902,7 +1232,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 31
+        "y": 44
       },
       "fieldConfig": {
         "defaults": {
@@ -965,7 +1295,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 31
+        "y": 44
       },
       "fieldConfig": {
         "defaults": {
@@ -1019,7 +1349,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 39
+        "y": 52
       },
       "fieldConfig": {
         "defaults": {
@@ -1082,7 +1412,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 39
+        "y": 52
       },
       "fieldConfig": {
         "defaults": {
@@ -1136,7 +1466,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 39
+        "y": 52
       },
       "fieldConfig": {
         "defaults": {

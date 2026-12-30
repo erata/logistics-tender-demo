@@ -15,6 +15,7 @@ Recorded on Windows 11 with Docker Engine 29.5.3 on the branch `feature/azure-lo
 | Trivy 0.77.0, repository | No high or critical findings |
 | Service Bus tests with `SERVICEBUS_EMULATOR_ACCEPT_EULA=Y`, after the owner accepted the [licenses](azure.md#license-terms) | 2 passed: a duplicate delivery is applied once, an unknown request is dead-lettered |
 | Compose with `compose.azure.yaml` in a separate Compose project | All containers up. In Chrome: new tender, offer, award, contract, *Simulate success*. The event went through the queue (`Applied`), the page switched to *Signed* by itself, and the archive link appeared about one second later. *Repeat last event* was completed as `Duplicate`. The archive copy downloaded as JSON for the buyer, `401` without sign-in. The smoke command's contract was archived by the worker as well. |
+| Grafana and Prometheus with all three overlays, 2026-12-30 | The Azure row of the dashboard showed one archived contract and one applied Service Bus message after one workflow. `promtool check config` found 8 rules, and Prometheus loaded all 8, including `SignatureEventsDeadLettered` and `ContractArchiveFailing`. Neither Azure alert was triggered on purpose. |
 
 Found and fixed during this check: SQL Server did not start with `cap_drop: ALL`, because `sqlservr` needs `NET_BIND_SERVICE`. On this machine Hyper-V reserves 5300 and 5672, so the emulator ports were moved to 15300 and 15672 through `.env` variables.
 

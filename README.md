@@ -92,7 +92,7 @@ docker compose --env-file .env --env-file .env.observability -f compose.yaml -f 
 
 Grafana opens on <http://localhost:3000> with the **Logistics Tender Workflow** dashboard, Jaeger on <http://localhost:16686> and Prometheus on <http://localhost:9090>. See [observability](docs/observability.md) for the signals, alerts and the Kubernetes variant.
 
-![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event](docs/images/grafana-dashboard.png)
+![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event; in the Azure row one archived contract and one applied Service Bus message](docs/images/grafana-dashboard.png)
 
 ### With local Azure services
 

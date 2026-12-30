@@ -56,3 +56,22 @@ groups:
         annotations:
           summary: Several buyers tried to award the same tenders at the same time.
           description: Expected now and then. Many conflicts point to a UI that shows stale data.
+
+      - alert: SignatureEventsDeadLettered
+        # Only with Azure Service Bus configured. A dead-lettered event never reaches the contract by itself.
+        expr: sum(increase(logistics_signature_queue_messages_total{job="logistics-tender-demo", message_result="dead_lettered"}[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Signature events were moved to the Service Bus dead-letter queue.
+          description: Read the dead-letter reason in the app log or with the Service Bus tools. See docs/azure.md.
+
+      - alert: ContractArchiveFailing
+        # Only with Azure Blob Storage configured. The worker retries every interval, so a lasting outage repeats.
+        expr: sum(increase(logistics_contracts_archive_failures_total{job="logistics-tender-demo"}[10m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Signed contracts cannot be archived to Blob Storage.
+          description: The contracts stay signed and are archived once storage is reachable. Check the role assignment or Azurite. See docs/azure.md.

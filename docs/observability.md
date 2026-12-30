@@ -97,7 +97,7 @@ The console log stays as it is. With export enabled, the same records also go to
 
 ### Dashboard and alerts
 
-The provisioned dashboard **Logistics Tender Workflow** has three rows: business workflow, HTTP and Blazor, database and runtime. Its JSON is in [deploy/observability/grafana/dashboards](../deploy/observability/grafana/dashboards/logistics-workflow.json) and cannot be changed in the UI. Edit the file and restart Grafana.
+The provisioned dashboard **Logistics Tender Workflow** has four rows: business workflow, Azure integrations, HTTP and Blazor, database and runtime. The Azure row shows archived contracts, archive failures and Service Bus messages by result; it stays at zero when [Azure](azure.md) is not configured. Its JSON is in [deploy/observability/grafana/dashboards](../deploy/observability/grafana/dashboards/logistics-workflow.json) and cannot be changed in the UI. Edit the file and restart Grafana.
 
 [Alert rules](../deploy/observability/alerts.yaml) are evaluated by Prometheus:
 
@@ -109,6 +109,8 @@ The provisioned dashboard **Logistics Tender Workflow** has three rows: business
 | `SlowRequests` | p95 request duration is above one second for 10 minutes |
 | `SignatureProviderUnavailable` | A signature request could not be sent in the last 10 minutes |
 | `FrequentAwardConflicts` | More than five award conflicts in 15 minutes (info) |
+| `SignatureEventsDeadLettered` | A signature event went to the Service Bus dead-letter queue in the last 15 minutes ([Azure](azure.md)) |
+| `ContractArchiveFailing` | More than two failed archive attempts in 10 minutes, for 5 minutes ([Azure](azure.md)) |
 
 There is no Alertmanager, so an alert is visible but notifies nobody.
 
