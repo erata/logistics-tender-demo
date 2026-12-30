@@ -71,6 +71,29 @@ The acceptance is personal: whoever runs the emulators accepts the terms. That i
 - Azurite accepts the shared development key, while the Azure storage account allows only Azure AD sign-in. An error in role assignments therefore appears only in Azure.
 - The Kubernetes manifests do not contain the emulators. Kubernetes runs the app without Azure services.
 
+## What you see
+
+Sign in as `buyer` and take a tender through to *Simulate success*. With both emulators running:
+
+1. The contract page reports that the event was sent to Service Bus. A moment later it shows *Signed* without a reload, because the consumer applied the event and the change notifier told the page. The archive worker then writes the copy, and the *Archive* row links to it.
+
+   ![A signed contract: the message says the event was sent to Azure Service Bus, and the Archive row links to the copy in Azure Blob Storage](images/contract-archived.png)
+
+2. *Archive copy* downloads the JSON document from `GET /api/contracts/{id}/archive`: the agreed terms, the signature request, the full status history and the notice that the signature is simulated. The winning carrier can download it too, the other carrier gets `404`, and an anonymous request gets `401`.
+
+   ![The archive copy as JSON with terms, signature request, four history entries and the notice](images/archive-copy.png)
+
+3. With the [observability stack](observability.md) running as well, Jaeger shows the whole path as one trace: the Blazor click, `ServiceBusSender.Send`, `ServiceBusProcessor.ProcessMessage` with the `signature.event` span and its SQL commands, and `ServiceBusReceiver.Complete`. The trace context travels inside the message.
+
+   ![A Jaeger trace from the click through the Service Bus send and receive to the signature event and its SQL commands](images/jaeger-queue-trace.png)
+
+   To start all three overlays together:
+
+   ```bash
+   docker compose --env-file .env --env-file .env.observability --env-file .env.azure \
+     -f compose.yaml -f compose.observability.yaml -f compose.azure.yaml up --build -d
+   ```
+
 ## Tests
 
 [AzureTests.cs](../tests/LogisticsTenderDemo.IntegrationTests/AzureTests.cs) starts Azurite with Testcontainers and checks the archive: each signed contract is archived once, the copy is never overwritten, a failed upload is retried, only the parties of the contract can read it, and the worker archives soon after the signature.
@@ -132,4 +155,4 @@ The templates are a starting point for a demo, not a production landing zone. Th
 - **The archive is written after the signature, not in the same transaction.** A blob upload cannot join a database transaction. The worker first uploads, then records the blob name. If the app stops in between, the next run uploads again; the upload is create-only (`If-None-Match: *`), so the first copy stays and the run just records it. See [ADR-14](decisions.md#adr-14-azure-services-behind-configuration-emulators-locally).
 - **The queue does not replace idempotency.** Service Bus delivers at least once. The consumer uses the same check on the provider event ID as the direct call, so a second delivery changes nothing.
 - **Poison messages go to the dead-letter queue.** A rule violation or an unreadable body is dead-lettered at once. Other errors abandon the message, and Service Bus dead-letters it after five deliveries.
-- **Metrics.** `logistics.contracts.archived`, `logistics.contracts.archive_failures` and `logistics.signature.queue.messages` (tag `message.result`: `applied`, `duplicate`, `retried`, `dead_lettered`) join the [workflow metrics](observability.md).
+- **Metrics and alerts.** `logistics.contracts.archived`, `logistics.contracts.archive_failures` and `logistics.signature.queue.messages` (tag `message.result`: `applied`, `duplicate`, `retried`, `dead_lettered`) join the [workflow metrics](observability.md). The Grafana dashboard shows them in its own row, and two [alert rules](observability.md#dashboard-and-alerts) fire on dead-lettered events and on a lasting archive outage.

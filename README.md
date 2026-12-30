@@ -92,7 +92,7 @@ docker compose --env-file .env --env-file .env.observability -f compose.yaml -f 
 
 Grafana opens on <http://localhost:3000> with the **Logistics Tender Workflow** dashboard, Jaeger on <http://localhost:16686> and Prometheus on <http://localhost:9090>. See [observability](docs/observability.md) for the signals, alerts and the Kubernetes variant.
 
-![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event](docs/images/grafana-dashboard.png)
+![The Grafana dashboard after one workflow: two offers, one award, one signed contract and one ignored duplicate event; in the Azure row one archived contract and one applied Service Bus message](docs/images/grafana-dashboard.png)
 
 ### With local Azure services
 
@@ -104,7 +104,9 @@ bash scripts/init-azure.sh   # PowerShell: .\scripts\init-azure.ps1
 docker compose --env-file .env --env-file .env.azure -f compose.yaml -f compose.azure.yaml up --build -d
 ```
 
-Sign a contract and an archive copy appears on its page within seconds. See [Azure](docs/azure.md) for the configuration, the tests and the Bicep deployment.
+Sign a contract: the event goes through the Service Bus queue, the page switches to *Signed* by itself, and an archive copy in Blob Storage appears within seconds. See [Azure](docs/azure.md) for the configuration, the tests and the Bicep deployment.
+
+![A signed contract whose event was sent to Azure Service Bus, with a link to its archive copy in Azure Blob Storage](docs/images/contract-archived.png)
 
 ## Demo accounts
 
